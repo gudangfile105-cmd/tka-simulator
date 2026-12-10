@@ -8,6 +8,7 @@ import {
   MAX_GENERATE_TOTAL,
   type DraftQuestion,
 } from "@/lib/question-types";
+import { saveWithQuestionColumns } from "@/lib/question-columns";
 
 export const dynamic = "force-dynamic";
 
@@ -95,13 +96,16 @@ export async function POST(req: Request) {
     [packageId]
   );
   let order = (max.rows[0]?.m ?? 0) + 1;
+  let warning: string | undefined;
   for (const d of drafts) {
     const row = draftToRow(d);
-    // Pembahasan + posisi gambar ikut tersimpan. Bila kolom belum ada
-    // (migrasi belum dijalankan), simpan tanpa kolom itu supaya simpan
-    // tidak gagal total.
-    try {
-      await query(
+    // Pembahasan + posisi gambar ikut tersimpan. Bila kolom belum ada,
+    // aplikasi mencoba membuatnya sendiri lalu mengulang simpan DENGAN
+    // kolom (bug 2026-12-10: posisi "Di atas soal" hilang diam-diam).
+    // Bila pembuatan kolom gagal juga, simpan tetap jalan tanpa kolom
+    // itu TETAPI respons membawa `warning` supaya admin tahu.
+    const insertWithColumns = () =>
+      query(
         `INSERT INTO questions (package_id, question_text, options, correct_index, weight, image_url, sort_order, type, answer, explanation, image_position)
          VALUES ($1, $2, $3, $4, $5, NULL, $6, $7, $8, $9, $10)`,
         [
@@ -110,16 +114,15 @@ export async function POST(req: Request) {
           JSON.stringify(row.options),
           row.correct_index,
           d.weight,
-          order++,
+          order,
           row.type,
           row.answer ? JSON.stringify(row.answer) : null,
           row.explanation ?? "",
           row.image_position ?? "below",
         ]
       );
-    } catch (e) {
-      if (!(e instanceof Error) || !/explanation|image_position/.test(e.message)) throw e;
-      await query(
+    const insertWithoutColumns = () =>
+      query(
         `INSERT INTO questions (package_id, question_text, options, correct_index, weight, image_url, sort_order, type, answer)
          VALUES ($1, $2, $3, $4, $5, NULL, $6, $7, $8)`,
         [
@@ -128,14 +131,14 @@ export async function POST(req: Request) {
           JSON.stringify(row.options),
           row.correct_index,
           d.weight,
-          order - 1,
+          order,
           row.type,
           row.answer ? JSON.stringify(row.answer) : null,
         ]
       );
-      // order sudah naik saat percobaan pertama (order++), jadi tidak
-      // perlu dinaikkan lagi di jalur fallback ini.
-    }
+    const r = await saveWithQuestionColumns(insertWithColumns, insertWithoutColumns);
+    if (r.warning) warning = r.warning;
+    order++;
   }
-  return NextResponse.json({ ok: true, packageId, saved: drafts.length });
+  return NextResponse.json({ ok: true, packageId, saved: drafts.length, ...(warning ? { warning } : {}) });
 }

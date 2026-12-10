@@ -3,6 +3,7 @@ import { query } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { canEditPackage, canSeePackage } from "@/lib/scope";
 import { validateDraft, draftToRow } from "@/lib/question-types";
+import { saveWithQuestionColumns } from "@/lib/question-columns";
 
 export const dynamic = "force-dynamic";
 
@@ -145,10 +146,13 @@ export async function POST(
     [id]
   );
   const sortOrder = (max.rows[0]?.m ?? 0) + 1;
-  // Pembahasan + posisi gambar ikut tersimpan; bila kolom belum ada
-  // (migrasi belum dijalankan), simpan tanpa kolom itu.
-  try {
-    const r = await query<{ id: number }>(
+  // Pembahasan + posisi gambar ikut tersimpan. Bila kolom belum ada,
+  // aplikasi mencoba membuatnya sendiri lalu mengulang simpan DENGAN
+  // kolom (bug 2026-12-10: pilihan "Di atas soal" hilang diam-diam).
+  // Bila pembuatan kolom gagal juga, simpan tetap jalan tanpa kolom itu
+  // TETAPI respons membawa `warning` supaya admin tahu.
+  const insertWithColumns = () =>
+    query<{ id: number }>(
       `INSERT INTO questions (package_id, question_text, options, correct_index, weight, image_url, image_caption, sort_order, type, answer, explanation, image_position)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
       [
@@ -166,10 +170,8 @@ export async function POST(
         rowData.image_position ?? "below",
       ]
     );
-    return NextResponse.json({ ok: true, id: r.rows[0].id });
-  } catch (e) {
-    if (!(e instanceof Error) || !/explanation|image_position/.test(e.message)) throw e;
-    const r = await query<{ id: number }>(
+  const insertWithoutColumns = () =>
+    query<{ id: number }>(
       `INSERT INTO questions (package_id, question_text, options, correct_index, weight, image_url, image_caption, sort_order, type, answer)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
       [
@@ -185,6 +187,6 @@ export async function POST(
         rowData.answer ? JSON.stringify(rowData.answer) : null,
       ]
     );
-    return NextResponse.json({ ok: true, id: r.rows[0].id });
-  }
+  const { result: r, warning } = await saveWithQuestionColumns(insertWithColumns, insertWithoutColumns);
+  return NextResponse.json({ ok: true, id: r.rows[0].id, ...(warning ? { warning } : {}) });
 }

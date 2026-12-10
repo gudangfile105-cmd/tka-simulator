@@ -260,17 +260,20 @@ export default function BankSoalPage() {
     const payload = { ...v.draft, image_url: qImage, image_caption: qImageCaption, image_position: qImagePosition };
     try {
       if (editQId) {
-        await api(`/api/questions/${editQId}`, {
+        const r = await api<{ warning?: string }>(`/api/questions/${editQId}`, {
           method: "PUT",
           body: JSON.stringify(payload),
         });
-        setMsg("Soal diperbarui.");
+        // Bila server mengembalikan warning (kolom posisi/pembahasan
+        // tidak bisa dibuat otomatis), tampilkan — jangan sampai admin
+        // mengira "Di atas soal" tersimpan padahal tidak.
+        setMsg(r.warning ? `Soal diperbarui. Peringatan: ${r.warning}` : "Soal diperbarui.");
       } else {
-        await api(`/api/packages/${selected.id}/questions`, {
+        const r = await api<{ warning?: string }>(`/api/packages/${selected.id}/questions`, {
           method: "POST",
           body: JSON.stringify(payload),
         });
-        setMsg("Soal ditambahkan.");
+        setMsg(r.warning ? `Soal ditambahkan. Peringatan: ${r.warning}` : "Soal ditambahkan.");
       }
       resetQForm();
       await loadQuestions(selected);
@@ -1283,11 +1286,11 @@ function AiGeneratorPanel({
       } else {
         body.packageId = Number(target);
       }
-      const d = await api<{ packageId: number; saved: number }>("/api/ai-generate/save", {
+      const d = await api<{ packageId: number; saved: number; warning?: string }>("/api/ai-generate/save", {
         method: "POST",
         body: JSON.stringify(body),
       }, "menyimpan soal hasil AI");
-      setMsg(`${d.saved} soal hasil AI tersimpan ke paket.`);
+      setMsg(d.warning ? `${d.saved} soal hasil AI tersimpan ke paket. Peringatan: ${d.warning}` : `${d.saved} soal hasil AI tersimpan ke paket.`);
       setDrafts(null);
       setRejected(0);
       await onSaved(d.packageId);

@@ -3,6 +3,7 @@ import { query } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
 import { canEditPackage } from "@/lib/scope";
 import { validateDraft, draftToRow } from "@/lib/question-types";
+import { saveWithQuestionColumns } from "@/lib/question-columns";
 
 export const dynamic = "force-dynamic";
 
@@ -81,10 +82,14 @@ export async function PUT(
       answer: null,
     };
   }
-  // Pembahasan + posisi gambar ikut tersimpan; bila kolom belum ada,
-  // simpan tanpa kolom itu.
-  try {
-    await query(
+  // Pembahasan + posisi gambar ikut tersimpan. Bila kolom belum ada
+  // (migrasi belum dijalankan), aplikasi mencoba membuat kedua kolom itu
+  // sendiri lalu mengulang simpan DENGAN kolom — pilihan "Di atas soal"
+  // tidak boleh lagi hilang diam-diam (bug 2026-12-10). Bila pembuatan
+  // kolom gagal juga, simpan tetap jalan tanpa kolom itu TETAPI respons
+  // membawa `warning` supaya admin tahu posisinya tidak tersimpan.
+  const updateWithColumns = () =>
+    query(
       `UPDATE questions SET question_text = $1, options = $2, correct_index = $3,
        weight = $4, image_url = $5, image_caption = $6, type = $7, answer = $8,
        explanation = $9, image_position = $10 WHERE id = $11`,
@@ -102,9 +107,8 @@ export async function PUT(
         id,
       ]
     );
-  } catch (e) {
-    if (!(e instanceof Error) || !/explanation|image_position/.test(e.message)) throw e;
-    await query(
+  const updateWithoutColumns = () =>
+    query(
       `UPDATE questions SET question_text = $1, options = $2, correct_index = $3,
        weight = $4, image_url = $5, image_caption = $6, type = $7, answer = $8 WHERE id = $9`,
       [
@@ -119,8 +123,8 @@ export async function PUT(
         id,
       ]
     );
-  }
-  return NextResponse.json({ ok: true });
+  const { warning } = await saveWithQuestionColumns(updateWithColumns, updateWithoutColumns);
+  return NextResponse.json({ ok: true, ...(warning ? { warning } : {}) });
 }
 
 export async function DELETE(
