@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { api, formatDateTime, formatScore } from "@/lib/client";
 import { MathText } from "@/lib/math-text-view";
 import { QuestionImage } from "@/components/QuestionImage";
+import { rankLegerRows } from "@/lib/leger";
 
 interface ResultRow {
   id: number;
@@ -73,7 +74,10 @@ function keyText(it: AnalysisItem): string {
 export default function PenilaianPage() {
   const [results, setResults] = useState<ResultRow[]>([]);
   const [packages, setPackages] = useState<{ id: number; title: string }[]>([]);
+  const [schools, setSchools] = useState<{ id: number; name: string }[]>([]);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [pkgId, setPkgId] = useState("");
+  const [schoolId, setSchoolId] = useState("");
   const [analysis, setAnalysis] = useState<{
     totalAttempts: number;
     items: AnalysisItem[];
@@ -81,14 +85,17 @@ export default function PenilaianPage() {
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
 
-  async function load(pkg?: string) {
+  async function load(pkg?: string, school?: string) {
     try {
-      const q = pkg ? `?packageId=${pkg}` : "";
+      const q = new URLSearchParams();
+      if (pkg) q.set("packageId", pkg);
+      if (school) q.set("schoolId", school);
+      const qs = q.toString() ? `?${q.toString()}` : "";
       const d = await api<{
         results: ResultRow[];
         packages: { id: number; title: string }[];
         analysis: { totalAttempts: number; items: AnalysisItem[] } | null;
-      }>(`/api/results${q}`);
+      }>(`/api/results${qs}`);
       setResults(d.results);
       setPackages(d.packages);
       setAnalysis(d.analysis);
@@ -99,16 +106,51 @@ export default function PenilaianPage() {
 
   useEffect(() => {
     load();
+    api<{ schools: { id: number; name: string }[] }>("/api/schools")
+      .then((d) => setSchools(d.schools ?? []))
+      .catch(() => undefined);
+    api<{ user: { role: string } }>("/api/me")
+      .then((d) => setIsAdmin(d.user.role === "admin"))
+      .catch(() => undefined);
   }, []);
 
   function pickPackage(id: string) {
     setPkgId(id);
     setAnalysis(null);
-    if (id) load(id);
+    load(id || undefined, schoolId || undefined);
   }
 
-  function downloadCsv() {
-    window.open("/api/results/csv", "_blank");
+  function pickSchool(id: string) {
+    setSchoolId(id);
+    load(pkgId || undefined, id || undefined);
+  }
+
+  /** Peringkat di layar memakai aturan yang sama dengan leger Excel:
+   *  Nilai tertinggi dulu, seri diputus durasi mengerjakan tercepat. */
+  const ranked = rankLegerRows(
+    results.map((r) => ({
+      id: r.id,
+      student_name: r.student_name,
+      nis: r.nis,
+      school_name: "",
+      schedule_title: r.schedule_title,
+      package_title: r.package_title,
+      score: r.score,
+      started_at: r.started_at,
+      finished_at: r.finished_at,
+    }))
+  );
+  const rankById = new Map(ranked.map((r) => [r.id, r.rank] as const));
+
+  function downloadLeger() {
+    if (!pkgId) {
+      setErr("Pilih paket soal dulu — leger dibuat per paket soal, supaya Matematika dan Bahasa Indonesia tidak tercampur.");
+      return;
+    }
+    setErr("");
+    const q = new URLSearchParams({ packageId: pkgId });
+    if (schoolId) q.set("schoolId", schoolId);
+    window.open(`/api/results/leger?${q.toString()}`, "_blank");
   }
 
   return (
@@ -122,8 +164,44 @@ export default function PenilaianPage() {
 
       <div className="card">
         <h3>Hasil Ujian</h3>
-        <button className="btn mb" onClick={downloadCsv}>
-          Unduh Leger (CSV)
+        <p className="hint">
+          Leger diunduh per paket soal dan per sekolah — Matematika dan Bahasa
+          Indonesia tidak dicampur. Pilih paket soal dulu, baru unduh leger Excel-nya.
+        </p>
+        <div className="form-row">
+          <label>Paket Soal (Mapel)</label>
+          <select
+            className="select"
+            value={pkgId}
+            onChange={(e) => pickPackage(e.target.value)}
+          >
+            <option value="">— Pilih paket —</option>
+            {packages.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.title}
+              </option>
+            ))}
+          </select>
+        </div>
+        {isAdmin && (
+          <div className="form-row">
+            <label>Sekolah</label>
+            <select
+              className="select"
+              value={schoolId}
+              onChange={(e) => pickSchool(e.target.value)}
+            >
+              <option value="">— Semua sekolah —</option>
+              {schools.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+        <button className="btn btn-primary mb" onClick={downloadLeger} disabled={!pkgId}>
+          Unduh Leger (Excel)
         </button>
         <div className="table-wrap">
           <table>
@@ -134,6 +212,7 @@ export default function PenilaianPage() {
                 <th>Rombel</th>
                 <th>Ujian</th>
                 <th>Nilai</th>
+                <th>Peringkat</th>
                 <th>Selesai</th>
               </tr>
             </thead>
@@ -147,6 +226,7 @@ export default function PenilaianPage() {
                   <td>
                     <strong>{formatScore(r.score)}</strong>
                   </td>
+                  <td>{rankById.get(r.id) ?? "—"}</td>
                   <td>{formatDateTime(r.finished_at)}</td>
                 </tr>
               ))}

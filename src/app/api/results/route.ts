@@ -10,9 +10,30 @@ export async function GET(req: Request) {
   const me = await requireUser(["admin", "guru"]);
   if (me instanceof Response) return me;
   const classes = await visibleClasses(me);
-  const packageId = new URL(req.url).searchParams.get("packageId");
+  const sp = new URL(req.url).searchParams;
+  const packageId = sp.get("packageId");
+  // Filter leger: paket soal (wajib supaya mapel tidak tercampur) + sekolah
+  // (admin saja; guru sudah dibatasi ke sekolahnya sendiri).
+  const filterPid = packageId ? Number(packageId) : null;
+  const filterSchoolId =
+    me.role === "admin" && sp.get("schoolId") ? Number(sp.get("schoolId")) : null;
 
   // Hasil + daftar paket independen — jalankan serentak.
+  const params: unknown[] = [];
+  const conds: string[] = ["a.status = 'finished'"];
+  if (me.role !== "admin") {
+    params.push(classes, me.schoolId ?? null);
+    conds.push(`s.rombel = ANY($${params.length - 1})`);
+    conds.push(`s.school_id IS NOT DISTINCT FROM $${params.length}`);
+  }
+  if (filterPid) {
+    params.push(filterPid);
+    conds.push(`p.id = $${params.length}`);
+  }
+  if (filterSchoolId) {
+    params.push(filterSchoolId);
+    conds.push(`s.school_id IS NOT DISTINCT FROM $${params.length}`);
+  }
   const resultsP = query<{
     id: number;
     student_name: string;
@@ -25,26 +46,16 @@ export async function GET(req: Request) {
     started_at: string;
     finished_at: string | null;
   }>(
-    me.role === "admin"
-      ? `SELECT a.id, s.name AS student_name, s.nis, s.rombel,
-              sc.title AS schedule_title, p.title AS package_title, p.id AS package_id,
-              a.score, a.started_at, a.finished_at
-         FROM attempts a
-         JOIN students s ON s.id = a.student_id
-         JOIN schedules sc ON sc.id = a.schedule_id
-         JOIN packages p ON p.id = sc.package_id
-         WHERE a.status = 'finished'
-         ORDER BY a.finished_at DESC`
-      : `SELECT a.id, s.name AS student_name, s.nis, s.rombel,
-              sc.title AS schedule_title, p.title AS package_title, p.id AS package_id,
-              a.score, a.started_at, a.finished_at
-         FROM attempts a
-         JOIN students s ON s.id = a.student_id
-         JOIN schedules sc ON sc.id = a.schedule_id
-         JOIN packages p ON p.id = sc.package_id
-         WHERE a.status = 'finished' AND s.rombel = ANY($1) AND s.school_id IS NOT DISTINCT FROM $2
-         ORDER BY a.finished_at DESC`,
-    me.role === "admin" ? [] : [classes, me.schoolId ?? null]
+    `SELECT a.id, s.name AS student_name, s.nis, s.rombel,
+            sc.title AS schedule_title, p.title AS package_title, p.id AS package_id,
+            a.score, a.started_at, a.finished_at
+       FROM attempts a
+       JOIN students s ON s.id = a.student_id
+       JOIN schedules sc ON sc.id = a.schedule_id
+       JOIN packages p ON p.id = sc.package_id
+      WHERE ${conds.join(" AND ")}
+      ORDER BY a.finished_at DESC`,
+    params as never[]
   );
 
   // Paket yang terlihat (untuk pemilih analisis butir soal).
