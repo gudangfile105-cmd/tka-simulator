@@ -69,7 +69,7 @@ const legacyBs = validateDraft({
   correct_value: true,
   weight: 1,
 });
-t("benar_salah lama dinormalisasi ke pgk_kategori", legacyBs.ok && legacyBs.ok && legacyBs.draft.type === "pgk_kategori" && legacyBs.draft.category_pair === "benar_salah" && legacyBs.draft.options[0] === "Pecahan 2/4 senilai dengan 1/2." && legacyBs.draft.correct_values?.[0] === true);
+t("benar_salah lama dinormalisasi ke pgk_kategori", legacyBs.ok && legacyBs.ok && legacyBs.draft.type === "pgk_kategori" && legacyBs.draft.category_pair === "benar_salah" && legacyBs.draft.options[0] === "Pecahan \\frac{2}{4} senilai dengan \\frac{1}{2}." && legacyBs.draft.correct_values?.[0] === true);
 if (legacyBs.ok) {
   const row = draftToRow(legacyBs.draft);
   t("draf kategori tersimpan sebagai baris pgk_kategori", row.type === "pgk_kategori" && (row.answer as Record<string, unknown>)?.category_pair === "benar_salah");
@@ -167,7 +167,7 @@ for (const subject of ["Bahasa Indonesia", "Matematika"] as const) {
     counts: { ...preset },
     difficulty: "sedang",
   };
-  const res = await generateDraftQuestions(input, { apiKey: "kunci-palsu", fetchFn: mockFetch as unknown as typeof fetch, model: "gemini-3.8-flash" });
+  const res = await generateDraftQuestions(input, { apiKey: "kunci-palsu", fetchFn: mockFetch as unknown as typeof fetch, model: "gemini-3.8-flash", sleepFn: async () => {} });
   const byType = new Map<string, number>();
   for (const d of res.drafts) byType.set(d.type, (byType.get(d.type) ?? 0) + 1);
   t(`Preset ${subject}: 30 draf dihasilkan`, res.drafts.length === 30);

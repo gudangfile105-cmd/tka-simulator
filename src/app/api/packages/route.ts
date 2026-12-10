@@ -37,7 +37,9 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
-  const me = await requireUser(["admin", "guru"]);
+  // Buat paket HANYA admin (2026-12-10): akun guru/sekolah hanya
+  // melihat paket admin, tidak membuat paket sendiri.
+  const me = await requireUser(["admin"]);
   if (me instanceof Response) return me;
   const body = await req.json();
   const title = String(body.title ?? "").trim();

@@ -71,6 +71,9 @@ export interface GenerateInput {
   difficulty: Difficulty;
   /** Jumlah gambar yang terdeteksi di bahan yang diunggah guru (0 bila tidak ada). */
   imageCount?: number;
+  /** Teks soal yang SUDAH dibuat (untuk "Lanjutkan sisa"): soal baru
+   *  tidak boleh sama dengan teks-teks ini. */
+  existingTexts?: string[];
   /**
    * Pilihan kerangka TKA 2026 (Perkaban BSKAP 047/H/AN/2025).
    * - Bahasa Indonesia: competency + subCompetency (tanpa level L1/L2/L3).
@@ -103,6 +106,14 @@ export interface GenerateResult {
   rejectedErrors: string[];
   /** Catatan untuk jenis soal yang panggilannya gagal (sebagian berhasil). */
   warnings: string[];
+  /** Jumlah yang diminta / didapat / masih kurang, per jenis soal. */
+  requested: GenerateCounts;
+  got: GenerateCounts;
+  missing: GenerateCounts;
+  /** Benar bila ada panggilan yang kena batas kuota Gemini (429). */
+  quotaExhausted: boolean;
+  /** Benar bila ada soal yang masih kurang (missing > 0). */
+  incomplete: boolean;
 }
 
 export type QueryFn = <T = Record<string, unknown>>(
@@ -204,6 +215,13 @@ export function buildAiPrompt(input: GenerateInput): string {
     "",
     "Jika materi mengandung aksara Jawa (atau aksara daerah / huruf non-Latin lainnya), tulis aksara itu apa adanya di teks soal, pilihan jawaban, dan kunci jawaban — jangan dialihaksarakan ke huruf Latin. Contoh: aksara ꦲꦤꦕꦫꦏ tetap ditulis ꦲꦤꦕꦫꦏ.",
     "",
+    "SIMBOL MATEMATIKA — WAJIB, tanpa kecuali (ini yang paling sering salah):",
+    "- Pecahan SELALU ditulis dengan garis per ASLI memakai LaTeX \\frac{a}{b}: \\frac{1}{2}, \\frac{3}{4}, \\frac{5}{8}. JANGAN PERNAH menulis pecahan dengan garis miring seperti \"1/2\" atau \"3/4\" — garis miring BUKAN garis per. PENTING: di dalam JSON, tulis pecahan dengan DUA backslash (\\\\frac{3}{4}) — satu backslash saja di JSON akan rusak menjadi karakter aneh (huruf f hilang).",
+    "- Perkalian memakai × (mis. 12 × 3), BUKAN huruf x dan BUKAN tanda *.",
+    "- Pembagian memakai ÷ (mis. 24 ÷ 4), BUKAN garis miring / dan BUKAN titik dua :.",
+    "- Pengurangan memakai tanda minus − (mis. 5 − 2), BUKAN tanda hubung -.",
+    "- Gunakan simbol yang benar bila perlu: = < > ≤ ≥ % √ ² ³ °. Contoh soal yang benar: \"Hasil dari \\frac{1}{2} + \\frac{1}{4} adalah …\" dengan pilihan \"\\frac{3}{4}\", \"\\frac{2}{6}\", \"\\frac{1}{8}\", \"\\frac{4}{4}\".",
+    "",
     `Buat tepat ${total} soal dengan komposisi berikut: ${parts.join(", ")}.`,
     "",
     DIFFICULTY_GUIDE[input.difficulty],
@@ -212,6 +230,8 @@ export function buildAiPrompt(input: GenerateInput): string {
     "- pilihan_ganda: tepat 4 pilihan jawaban (options), tepat 1 kunci jawaban (correct_index 0-3).",
     "- pilihan_ganda_kompleks: minimal 4 pilihan jawaban, minimal 2 kunci jawaban (correct_indexes, mis. [0, 2]).",
     "- pgk_kategori: question_text berisi perintah menilai (mis. \"Tentukan Benar atau Salah untuk setiap pernyataan berikut!\"), options berisi 2-5 pernyataan, category_pair salah satu dari \"benar_salah\", \"sesuai_tidak\", \"mendukung_tidak\", \"setuju_tidak\", dan correct_values berisi satu boolean per pernyataan (true = label pertama, mis. Benar; false = label kedua, mis. Salah).",
+    "",
+    "PEMBAHASAN (WAJIB untuk SETIAP soal, semua jenis): sertakan field \"explanation\" berisi 1-2 kalimat singkat berbahasa Indonesia level SD yang menjelaskan MENGAPA kunci jawaban itu benar (mis. langkah hitungnya, atau alasan dari teks). Pembahasan ini ditampilkan ke akun sekolah bersama kunci jawaban, jadi tulis dengan bahasa yang mudah dipahami anak SD. Jangan mengosongkan explanation.",
     "",
     "Soal harus sesuai materi dan jelas, dan setiap soal harus mengikuti tingkat kesulitan di atas.",
     ...(input.imageCount && input.imageCount > 0
@@ -225,9 +245,18 @@ export function buildAiPrompt(input: GenerateInput): string {
     JSON.stringify([
       {
         type: "pilihan_ganda",
+        question_text: "Hasil dari \\frac{1}{2} + \\frac{1}{4} adalah …",
+        options: ["\\frac{3}{4}", "\\frac{2}{6}", "\\frac{1}{8}", "\\frac{4}{4}"],
+        correct_index: 0,
+        explanation: "Samakan penyebut menjadi 4: \\frac{1}{2} = \\frac{2}{4}, lalu \\frac{2}{4} + \\frac{1}{4} = \\frac{3}{4}.",
+        weight: 1,
+      },
+      {
+        type: "pilihan_ganda",
         question_text: "Contoh pertanyaan?",
         options: ["A", "B", "C", "D"],
         correct_index: 1,
+        explanation: "Jawaban B benar karena sesuai dengan isi bacaan.",
         weight: 1,
       },
       {
@@ -235,6 +264,7 @@ export function buildAiPrompt(input: GenerateInput): string {
         question_text: "Contoh pertanyaan kompleks?",
         options: ["A", "B", "C", "D"],
         correct_indexes: [0, 2],
+        explanation: "A dan C benar karena keduanya disebutkan dalam teks, sedangkan B dan D tidak.",
         weight: 1,
       },
       {
@@ -243,10 +273,41 @@ export function buildAiPrompt(input: GenerateInput): string {
         options: ["Pernyataan pertama.", "Pernyataan kedua.", "Pernyataan ketiga."],
         category_pair: "benar_salah",
         correct_values: [true, false, true],
+        explanation: "Pernyataan pertama dan ketiga sesuai isi teks, sedangkan pernyataan kedua bertentangan dengan teks.",
         weight: 1,
       },
     ]),
   ].join("\n");
+}
+
+
+/**
+ * Lindungi perintah LaTeX dari JSON.parse.
+ *
+ * Akar masalah: di JSON, "\f" = form-feed, "\t" = tab, "\n" = newline,
+ * "\b" = backspace, "\r" = carriage return. Gemini menulis "\frac{3}{4}"
+ * dengan satu backslash; JSON.parse mengubah "\f" menjadi U+000C dan
+ * huruf "f" hilang -> "\x0Crac{3}{4}" (tampil ▲rac{3}{4}). "\times"
+ * jadi tab + "imes". Karena itu, SEBELUM JSON.parse, setiap backslash
+ * tunggal di depan nama perintah LaTeX digandakan menjadi "\\frac",
+ * yang JSON.parse kembalikan sebagai "\frac" yang utuh. Backslash yang
+ * sudah ganda (JSON yang benar) tidak disentuh (lookbehind), dan escape
+ * JSON yang sah (\n, \t, \", \\, \u...) yang bukan perintah LaTeX
+ * juga tidak disentuh.
+ */
+const LATEX_COMMANDS =
+  "frac|dfrac|tfrac|times|div|leq|geq|neq|sqrt|pi|alpha|beta|gamma|delta|theta|lambda|mu|sigma|phi|omega|cdot|pm|mp|infty|approx|equiv|propto|sum|prod|int|lim|sin|cos|tan|log|ln|exp|min|max|deg|over|text|mathrm|mathbf|left|right|begin|end|hline|dots|ldots|cdots|vdots|ddots|in|subset|supset|cap|cup|notin|forall|exists|partial|nabla|angle|perp|parallel|cong|sim|simeq|ll|gg|prec|succ|preceq|succeq|oplus|otimes|odot|circ|bullet|ast|star|dagger|ddagger|prime|aleph|hbar|ell|top|bot|bar|hat|vec|dot|ddot|tilde|check|breve|acute|grave";
+export function escapeLatexInJson(text: string): string {
+  const re = new RegExp(`(?<!\\\\)\\\\(${LATEX_COMMANDS})(?![A-Za-z])`, "g");
+  return text.replace(re, "\\\\$1");
+}
+/** JSON.parse yang aman untuk jawaban Gemini (coba lindungi LaTeX dulu, lalu mentah). */
+function safeJsonParse(text: string): unknown {
+  try {
+    return JSON.parse(escapeLatexInJson(text));
+  } catch {
+    return JSON.parse(text);
+  }
 }
 
 /** Ambil JSON dari teks jawaban model (tahan terhadap pagar kode ```json). */
@@ -255,14 +316,14 @@ export function extractJsonFromText(text: string): unknown {
   const fence = t.match(/```(?:json)?\s*([\s\S]*?)```/);
   if (fence) t = fence[1].trim();
   try {
-    return JSON.parse(t);
+    return safeJsonParse(t);
   } catch {
     // Cari array/objek JSON pertama di dalam teks.
     const start = t.search(/[\[{]/);
     if (start >= 0) {
       const candidate = t.slice(start);
       try {
-        return JSON.parse(candidate);
+        return safeJsonParse(candidate);
       } catch {
         // Jawaban terpotong di tengah (batas token keluaran): ambil soal-soal
         // yang sudah lengkap, lalu tutup arraynya. Tanpa ini, satu jawaban
@@ -279,7 +340,7 @@ export function extractJsonFromText(text: string): unknown {
             : [cut];
           for (const a of attempts) {
             try {
-              return JSON.parse(a);
+              return safeJsonParse(a);
             } catch {
               // coba bentuk berikutnya
             }
@@ -291,6 +352,34 @@ export function extractJsonFromText(text: string): unknown {
       "Jawaban AI tidak dapat dibaca sebagai JSON. Coba generate ulang."
     );
   }
+}
+
+/** Hitung jumlah draf per jenis soal. */
+export function countsOf(drafts: DraftQuestion[]): GenerateCounts {
+  const c: GenerateCounts = {
+    pilihan_ganda: 0,
+    pilihan_ganda_kompleks: 0,
+    pgk_kategori: 0,
+  };
+  for (const d of drafts) c[d.type] = (c[d.type] ?? 0) + 1;
+  return c;
+}
+
+function zeroCounts(): GenerateCounts {
+  return { pilihan_ganda: 0, pilihan_ganda_kompleks: 0, pgk_kategori: 0 };
+}
+
+function totalCounts(c: GenerateCounts): number {
+  return c.pilihan_ganda + c.pilihan_ganda_kompleks + c.pgk_kategori;
+}
+
+/** Apakah error ini akibat batas kuota/rate-limit Gemini (HTTP 429)? */
+export function isRateLimitError(e: unknown): boolean {
+  if (!e || typeof e !== "object") return false;
+  const rec = e as Record<string, unknown>;
+  if (rec.status === 429) return true;
+  const msg = typeof rec.message === "string" ? rec.message : "";
+  return /kuota/i.test(msg);
 }
 
 /**
@@ -350,15 +439,23 @@ export function parseGeminiResponse(data: unknown): GenerateResult {
       `Semua ${rawList.length} draf dari AI tidak valid (${rejectedErrors[0] ?? "format tidak sesuai"}). Coba generate ulang.`
     );
   }
+  const got = countsOf(drafts);
   return {
     drafts,
     rejected: rejectedErrors.length,
     rejectedErrors: rejectedErrors.slice(0, 3),
     warnings: [],
+    requested: got,
+    got,
+    missing: zeroCounts(),
+    quotaExhausted: false,
+    incomplete: false,
   };
 }
 
-/** Terjemahkan kegagalan HTTP Gemini menjadi pesan berbahasa Indonesia. */
+/** Terjemahkan kegagalan HTTP Gemini menjadi pesan berbahasa Indonesia.
+ *  Status HTTP dilekatkan di error (err.status) supaya pemanggil bisa
+ *  membedakan 429 (kuota/rate-limit) dari kegagalan lain. */
 export function geminiHttpError(status: number, bodyText: string): Error {
   let detail = "";
   try {
@@ -368,31 +465,28 @@ export function geminiHttpError(status: number, bodyText: string): Error {
   } catch {
     // abaikan — pakai pesan umum
   }
+  let msg: string;
   if (status === 400)
-    return new Error(
-      "Kunci API Gemini tidak valid. Periksa kembali kunci di pengaturan."
-    );
-  if (status === 403)
-    return new Error(
-      "Kunci API Gemini ditolak (akses tidak diizinkan). Periksa kunci dan pastikan API Generative Language aktif."
-    );
-  if (status === 404)
-    return new Error(
-      "Model AI tidak ditemukan. Hubungi admin — nama model di aplikasi mungkin sudah berubah."
-    );
-  if (status === 429)
-    return new Error(
-      "Kuota gratis Gemini sudah habis untuk saat ini. Tunggu beberapa saat lalu coba lagi."
-    );
-  if (status >= 500)
-    return new Error(
-      "Server AI sedang bermasalah. Coba lagi beberapa saat lagi."
-    );
-  return new Error(
-    detail
+    msg =
+      "Kunci API Gemini tidak valid. Periksa kembali kunci di pengaturan.";
+  else if (status === 403)
+    msg =
+      "Kunci API Gemini ditolak (akses tidak diizinkan). Periksa kunci dan pastikan API Generative Language aktif.";
+  else if (status === 404)
+    msg =
+      "Model AI tidak ditemukan. Hubungi admin — nama model di aplikasi mungkin sudah berubah.";
+  else if (status === 429)
+    msg =
+      "Kuota gratis Gemini sudah habis untuk saat ini. Tunggu beberapa saat lalu coba lagi.";
+  else if (status >= 500)
+    msg = "Server AI sedang bermasalah. Coba lagi beberapa saat lagi.";
+  else
+    msg = detail
       ? `Gagal menghubungi AI (${status}): ${detail}`
-      : `Gagal menghubungi AI (kode ${status}). Coba lagi.`
-  );
+      : `Gagal menghubungi AI (kode ${status}). Coba lagi.`;
+  const e = new Error(msg);
+  (e as Error & { status?: number }).status = status;
+  return e;
 }
 
 /** Satu panggilan ke Gemini untuk satu jenis soal. */
@@ -506,148 +600,219 @@ function splitCount(n: number, size: number): number[] {
 }
 
 /**
- * Satu potongan generate, dengan satu kali percobaan ulang.
+ * Jeda antar panggilan Gemini (milidetik). Panggilan paralel 6 potong
+ * sekaligus membuat kuota gratis Gemini (429) langsung habis — karena
+ * itu potongan kini dijalankan BERURUTAN, satu demi satu, dengan jeda
+ * 3 detik antar panggilan.
+ */
+export const CHUNK_PAUSE_MS = 3_000;
+/** Batas waktu lunak satu kali generate (agar muat di batas 60 detik
+ *  serverless Vercel): bila tercapai, draf yang sudah ada dikembalikan
+ *  beserta jumlah yang masih kurang — guru melanjutkan dengan tombol
+ *  "Lanjutkan Sisa", bukan mengulang dari awal. */
+export const GENERATE_DEADLINE_MS = 50_000;
+/** Percobaan per potongan: 1 panggilan awal + 3 kali ulangan. */
+const MAX_ATTEMPTS_PER_CHUNK = 4;
+/** Jeda ulang bila kena 429 (kuota/rate-limit): 15 dtk, 30 dtk, 60 dtk. */
+const RATE_LIMIT_BACKOFF_MS = [15_000, 30_000, 60_000];
+/** Jeda ulang bila gagal biasa (timeout/jawaban rusak): 2, 4, 8 dtk. */
+const RETRY_BACKOFF_MS = [2_000, 4_000, 8_000];
+
+type SleepFn = (ms: number) => Promise<void>;
+const defaultSleep: SleepFn = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function normalizeKey(text: string): string {
+  return text.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+/**
+ * Satu potongan generate (satu jenis soal, sejumlah yang diminta),
+ * dengan percobaan ulang sampai 3 kali.
  *
- * Dua kekurangan yang dulu membuat "minta 40, pulang 20":
- * 1. Model mengembalikan array valid tapi kurang dari yang diminta
- *    (diminta 5, kembali 3) — tanpa error, jadi diterima begitu saja.
- *    Kini kekurangannya dikejar sekali lagi, meminta sejumlah soal
- *    yang masih kurang, lalu hasilnya digabung (duplikat teks soal
- *    yang sama dibuang).
- * 2. Panggilan gagal (timeout / jawaban rusak) langsung menggugurkan
- *    potongan itu. Kini dicoba sekali lagi dengan batas waktu lebih
- *    pendek (20 detik) supaya masih muat di batas 60 detik route.
- * Bila percobaan ulang pun gagal, yang sudah ada tetap dikembalikan
- * dan kekurangannya dilaporkan lewat peringatan di generateDraftQuestions.
+ * - Model mengembalikan kurang dari yang diminta -> kekurangan dikejar
+ *   lagi dengan meminta TEPAT jumlah yang masih kurang (duplikat teks
+ *   soal dibuang, termasuk terhadap soal yang sudah ada dari generate
+ *   sebelumnya — untuk "Lanjutkan Sisa").
+ * - Panggilan gagal -> diulang; bila kena 429, jedanya panjang
+ *   (15/30/60 detik) karena kuota gratis memang perlu waktu pulih.
+ * - Bila batas waktu lunak tercapai, berhenti dan kembalikan yang
+ *   sudah ada beserta tandanya — pemanggil melaporkan kekurangan
+ *   pastinya, bukan mengklaim jumlah penuh.
  */
 async function generateChunk(
   input: GenerateInput,
-  opts: { apiKey: string; model: string; fetchFn: typeof fetch },
+  opts: { apiKey: string; model: string; fetchFn: typeof fetch; sleepFn: SleepFn; deadlineAt: number },
   type: QuestionType,
-  requested: number
-): Promise<GenerateResult> {
-  const counts = singleTypeCounts(type, requested);
-  let first: GenerateResult;
-  try {
-    first = await callGeminiOnce({ ...input, counts }, opts);
-  } catch {
-    first = await callGeminiOnce(
-      { ...input, counts },
-      { ...opts, timeoutMs: 20_000 }
-    );
-  }
-  const drafts = [...first.drafts];
-  let rejected = first.rejected;
-  const rejectedErrors = [...first.rejectedErrors];
-  if (drafts.length >= requested) {
-    return { drafts, rejected, rejectedErrors, warnings: [] };
-  }
-  try {
-    const retry = await callGeminiOnce(
-      { ...input, counts: singleTypeCounts(type, requested - drafts.length) },
-      { ...opts, timeoutMs: 20_000 }
-    );
-    rejected += retry.rejected;
-    rejectedErrors.push(...retry.rejectedErrors);
-    const seen = new Set(
-      drafts.map((d) => d.question_text.trim().toLowerCase())
-    );
-    for (const d of retry.drafts) {
-      const key = d.question_text.trim().toLowerCase();
-      if (!seen.has(key)) {
-        seen.add(key);
-        drafts.push(d);
+  requested: number,
+  seen: Set<string>
+): Promise<{
+  drafts: DraftQuestion[];
+  rejected: number;
+  rejectedErrors: string[];
+  quotaExhausted: boolean;
+  lastError: Error | null;
+}> {
+  const drafts: DraftQuestion[] = [];
+  let rejected = 0;
+  const rejectedErrors: string[] = [];
+  let quotaExhausted = false;
+  let lastError: Error | null = null;
+
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS_PER_CHUNK; attempt++) {
+    const missing = requested - drafts.length;
+    if (missing <= 0) break;
+    if (Date.now() >= opts.deadlineAt) break;
+    try {
+      const res = await callGeminiOnce(
+        { ...input, counts: singleTypeCounts(type, missing) },
+        {
+          ...opts,
+          timeoutMs: attempt === 1 ? GEMINI_TIMEOUT_MS : 20_000,
+        }
+      );
+      lastError = null;
+      rejected += res.rejected;
+      rejectedErrors.push(...res.rejectedErrors);
+      for (const d of res.drafts) {
+        const key = normalizeKey(d.question_text);
+        if (!seen.has(key)) {
+          seen.add(key);
+          drafts.push(d);
+        }
+      }
+      if (drafts.length >= requested) break;
+      // Masih kurang -> kejar lagi; beri jeda singkat sebelum ulang.
+      if (attempt < MAX_ATTEMPTS_PER_CHUNK && Date.now() < opts.deadlineAt) {
+        await opts.sleepFn(CHUNK_PAUSE_MS);
+      }
+    } catch (e) {
+      const err = e instanceof Error ? e : new Error("Gagal membuat soal.");
+      lastError = err;
+      if (isRateLimitError(err)) {
+        quotaExhausted = true;
+        const wait =
+          RATE_LIMIT_BACKOFF_MS[Math.min(attempt - 1, RATE_LIMIT_BACKOFF_MS.length - 1)];
+        // Bila menunggu sampai kuota pulih melewati batas waktu, berhenti:
+        // draf yang sudah ada tetap dikembalikan beserta kekurangan pastinya.
+        if (Date.now() + wait > opts.deadlineAt) break;
+        if (attempt < MAX_ATTEMPTS_PER_CHUNK) await opts.sleepFn(wait);
+      } else {
+        if (attempt >= MAX_ATTEMPTS_PER_CHUNK) break;
+        const wait =
+          RETRY_BACKOFF_MS[Math.min(attempt - 1, RETRY_BACKOFF_MS.length - 1)];
+        if (Date.now() + wait > opts.deadlineAt) break;
+        await opts.sleepFn(wait);
       }
     }
-  } catch {
-    // Percobaan ulang gagal — kembalikan yang sudah ada.
   }
-  return { drafts, rejected, rejectedErrors, warnings: [] };
+  return { drafts, rejected, rejectedErrors, quotaExhausted, lastError };
 }
 
 /**
  * Panggil Gemini dan kembalikan draf soal tervalidasi.
- * Tiap jenis soal dipecah jadi potongan kecil (maks. 5 soal) yang
- * dipanggil serentak: satu panggilan besar untuk 40 soal membuat model
- * berpikir lama sampai melewati batas 60 detik serverless, dan satu
- * jenis yang lambat menggagalkan seluruh batch. Potongan kecil selesai
- * dalam belasan detik, dan kekurangannya dikejar lewat percobaan ulang
- * (lihat generateChunk). Bila satu potongan gagal total, potongan lain
- * yang berhasil tetap dikembalikan beserta catatannya.
- * fetchFn dapat diganti (untuk pengujian) — default fetch global.
+ *
+ * BERURUTAN (bukan paralel): satu panggilan Gemini pada satu waktu,
+ * dengan jeda 3 detik antar panggilan — supaya kuota gratis Gemini
+ * tidak langsung habis (429) seperti saat 6 potongan ditembakkan
+ * serentak. Tiap potongan dikejar sampai jumlah yang diminta (maks.
+ * 4 panggilan per potongan, backoff panjang untuk 429). Bila satu
+ * generate 30 soal tidak muat dalam batas waktu serverless, yang
+ * sudah berhasil dikembalikan beserta jumlah yang masih kurang per
+ * jenis (missing) dan tombol "Lanjutkan Sisa" di UI — tidak pernah
+ * mengklaim 30 bila yang dibuat hanya 7.
+ * fetchFn/sleepFn dapat diganti (untuk pengujian) — default fetch
+ * global dan setTimeout asli.
  */
 export async function generateDraftQuestions(
   input: GenerateInput,
-  opts: { apiKey: string; fetchFn?: typeof fetch; model?: string; queryFn?: QueryFn }
+  opts: {
+    apiKey: string;
+    fetchFn?: typeof fetch;
+    model?: string;
+    queryFn?: QueryFn;
+    sleepFn?: SleepFn;
+    pauseMs?: number;
+    deadlineMs?: number;
+  }
 ): Promise<GenerateResult> {
   const fetchFn = opts.fetchFn ?? fetch;
+  const sleepFn = opts.sleepFn ?? defaultSleep;
+  const pauseMs = opts.pauseMs ?? CHUNK_PAUSE_MS;
+  const deadlineMs = opts.deadlineMs ?? GENERATE_DEADLINE_MS;
+  const startedAt = Date.now();
+  const deadlineAt = startedAt + deadlineMs;
   const model = opts.model ?? (await resolveGeminiModel(opts.queryFn));
-  const jobs: { type: QuestionType; promise: Promise<GenerateResult> }[] = [];
-  for (const type of TYPE_ORDER) {
-    const n = input.counts[type];
-    if (n <= 0) continue;
-    for (const chunk of splitCount(n, CHUNK_SIZE[type])) {
-      jobs.push({
-        type,
-        promise: generateChunk(
-          { ...input, counts: singleTypeCounts(type, chunk) },
-          { apiKey: opts.apiKey, model, fetchFn },
-          type,
-          chunk
-        ),
-      });
-    }
-  }
-  if (jobs.length === 0) {
+  const seen = new Set(
+    (input.existingTexts ?? []).map((t) => normalizeKey(t))
+  );
+
+  const requested: GenerateCounts = { ...input.counts };
+  if (totalCounts(requested) < 1) {
     throw new Error("Pilih minimal 1 soal untuk dibuat.");
   }
-  const settled = await Promise.allSettled(jobs.map((j) => j.promise));
+  const got: GenerateCounts = zeroCounts();
   const drafts: DraftQuestion[] = [];
   let rejected = 0;
   const rejectedErrors: string[] = [];
   const failures: Error[] = [];
-  // Per jenis: berapa soal diminta, berapa yang berhasil, error pertama.
-  const perType = new Map<
-    QuestionType,
-    { requested: number; got: number; firstError: Error | null }
-  >();
-  for (const type of TYPE_ORDER) {
-    if (input.counts[type] > 0) {
-      perType.set(type, { requested: input.counts[type], got: 0, firstError: null });
+  let quotaExhausted = false;
+  const perTypeError = new Map<QuestionType, Error | null>();
+
+  let firstJob = true;
+  outer: for (const type of TYPE_ORDER) {
+    const n = input.counts[type];
+    if (n <= 0) continue;
+    for (const chunk of splitCount(n, CHUNK_SIZE[type])) {
+      if (Date.now() >= deadlineAt) break outer;
+      // Jeda antar panggilan (bukan sebelum panggilan pertama).
+      if (!firstJob) await sleepFn(pauseMs);
+      firstJob = false;
+      if (Date.now() >= deadlineAt) break outer;
+      const res = await generateChunk(
+        input,
+        { apiKey: opts.apiKey, model, fetchFn, sleepFn, deadlineAt },
+        type,
+        chunk,
+        seen
+      );
+      drafts.push(...res.drafts);
+      got[type] += res.drafts.length;
+      rejected += res.rejected;
+      rejectedErrors.push(...res.rejectedErrors);
+      if (res.quotaExhausted) quotaExhausted = true;
+      if (res.lastError) {
+        failures.push(res.lastError);
+        if (!perTypeError.get(type)) perTypeError.set(type, res.lastError);
+      }
     }
   }
-  settled.forEach((s, i) => {
-    const type = jobs[i].type;
-    const stat = perType.get(type)!;
-    if (s.status === "fulfilled") {
-      drafts.push(...s.value.drafts);
-      stat.got += s.value.drafts.length;
-      rejected += s.value.rejected;
-      rejectedErrors.push(...s.value.rejectedErrors);
-    } else {
-      const err =
-        s.reason instanceof Error ? s.reason : new Error("Gagal membuat soal.");
-      failures.push(err);
-      if (!stat.firstError) stat.firstError = err;
-    }
-  });
+
+  const missing: GenerateCounts = {
+    pilihan_ganda: Math.max(0, requested.pilihan_ganda - got.pilihan_ganda),
+    pilihan_ganda_kompleks: Math.max(0, requested.pilihan_ganda_kompleks - got.pilihan_ganda_kompleks),
+    pgk_kategori: Math.max(0, requested.pgk_kategori - got.pgk_kategori),
+  };
+  const incomplete = totalCounts(missing) > 0;
+  // "Kuota habis" hanya dilaporkan bila generate BERAKHIR kurang karena
+  // kuota — bila 429 sempat kena lalu pulih dan jumlah penuh tercapai,
+  // itu bukan kegagalan kuota.
+  quotaExhausted = quotaExhausted && incomplete;
+
   const warnings: string[] = [];
-  for (const [type, stat] of perType) {
-    if (!stat.firstError) {
-      // Tidak ada error, tapi hasilnya kurang dari yang diminta — dulu
-      // ini diam-diam saja, sekarang dilaporkan dengan angka pastinya.
-      if (stat.got < stat.requested) {
-        warnings.push(
-          `${typeLabel(type)}: hanya ${stat.got} dari ${stat.requested} soal berhasil dibuat. Coba generate ulang untuk sisanya.`
-        );
-      }
-      continue;
-    }
-    if (stat.got === 0) {
-      warnings.push(`${typeLabel(type)}: ${stat.firstError.message}`);
+  for (const type of TYPE_ORDER) {
+    if (requested[type] <= 0 || got[type] >= requested[type]) continue;
+    const err = perTypeError.get(type);
+    if (quotaExhausted) {
+      warnings.push(
+        `${typeLabel(type)}: hanya ${got[type]} dari ${requested[type]} soal berhasil dibuat — kuota gratis Gemini habis. Tunggu beberapa saat, lalu klik "Lanjutkan Sisa" untuk ${missing[type]} soal yang kurang.`
+      );
+    } else if (err) {
+      warnings.push(
+        `${typeLabel(type)}: hanya ${got[type]} dari ${requested[type]} soal berhasil dibuat (${err.message}). Klik "Lanjutkan Sisa" untuk ${missing[type]} soal yang kurang.`
+      );
     } else {
       warnings.push(
-        `${typeLabel(type)}: sebagian gagal — ${stat.got} dari ${stat.requested} soal berhasil dibuat. Coba lagi untuk sisanya.`
+        `${typeLabel(type)}: hanya ${got[type]} dari ${requested[type]} soal berhasil dibuat. Klik "Lanjutkan Sisa" untuk ${missing[type]} soal yang kurang.`
       );
     }
   }
@@ -659,5 +824,10 @@ export async function generateDraftQuestions(
     rejected,
     rejectedErrors: rejectedErrors.slice(0, 3),
     warnings,
+    requested,
+    got,
+    missing,
+    quotaExhausted,
+    incomplete,
   };
 }

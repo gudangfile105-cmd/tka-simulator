@@ -24,6 +24,7 @@ interface DashData {
   classes: string[];
   role: string;
   schoolName: string;
+  appTitle?: string;
 }
 
 export default function DashboardPage() {
@@ -44,7 +45,7 @@ export default function DashboardPage() {
   return (
     <div>
       <h2>Beranda &amp; Ringkasan</h2>
-      <p className="page-sub">{data.schoolName || "TKA SIMULATOR"}</p>
+      <p className="page-sub">{data.schoolName || data.appTitle || "TKA SIMULATOR"}</p>
 
       <div className="stats">
         <div className="stat">

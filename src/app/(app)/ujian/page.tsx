@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/client";
+import { MathText } from "@/lib/math-text-view";
 import { displayRombel } from "@/lib/student-identity";
 
 interface ExamQuestion {
@@ -385,7 +386,9 @@ export default function UjianPage() {
               Soal {current + 1} dari {exam.questions.length}{" "}
               <span className="badge badge-blue">Bobot {Number(q.weight)}</span>
             </h3>
-            <p style={{ fontSize: 16 }}>{q.question_text}</p>
+            <p style={{ fontSize: 16 }}>
+              <MathText text={q.question_text} />
+            </p>
             {q.image_url && (
               <div style={{ textAlign: "center", marginBottom: 12 }}>
                 <img src={q.image_url} alt="Gambar soal" style={{ maxWidth: "100%", maxHeight: 300, borderRadius: 8 }} />
@@ -413,7 +416,7 @@ export default function UjianPage() {
                   return (
                     <div key={si} className="form-row">
                       <label>
-                        {si + 1}. {stmt}
+                        {si + 1}. <MathText text={stmt} />
                       </label>
                       <div className="btn-row">
                         {[0, 1].map((v) => (
@@ -438,7 +441,7 @@ export default function UjianPage() {
                 return (
                   <label key={idx} className={`option${checked ? " selected" : ""}`}>
                     <input type="checkbox" checked={checked} onChange={() => toggleMulti(q.id, idx)} />
-                    <span><strong>{String.fromCharCode(65 + idx)}.</strong> {opt}</span>
+                    <span><strong>{String.fromCharCode(65 + idx)}.</strong> <MathText text={opt} /></span>
                   </label>
                 );
               })
@@ -446,7 +449,7 @@ export default function UjianPage() {
               q.options.map((opt, idx) => (
                 <label key={idx} className={`option${exam.answers[String(q.id)] === idx ? " selected" : ""}`}>
                   <input type="radio" name={`q-${q.id}`} checked={exam.answers[String(q.id)] === idx} onChange={() => choose(q.id, idx)} />
-                  <span><strong>{String.fromCharCode(65 + idx)}.</strong> {opt}</span>
+                  <span><strong>{String.fromCharCode(65 + idx)}.</strong> <MathText text={opt} /></span>
                 </label>
               ))
             )}

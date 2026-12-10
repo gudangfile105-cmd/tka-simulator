@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api } from "@/lib/client";
+import { api, readJsonSafe } from "@/lib/client";
+import { MathText } from "@/lib/math-text-view";
 import {
   DIFFICULTIES,
   QUESTION_TYPES,
@@ -48,6 +49,8 @@ interface Question {
   image_caption?: string | null;
   type: string;
   answer: Record<string, unknown> | null;
+  /** Pembahasan dari admin/AI ("" = soal lama, tampil "—"). */
+  explanation?: string | null;
 }
 
 const EMPTY_OPTIONS = ["", "", "", ""];
@@ -81,8 +84,13 @@ export default function BankSoalPage() {
   const [qImageCaption, setQImageCaption] = useState("");
   const [qWeight, setQWeight] = useState(1);
   const [qImage, setQImage] = useState("");
+  const [qExplanation, setQExplanation] = useState("");
   const [editQId, setEditQId] = useState<number | null>(null);
   const [editQNum, setEditQNum] = useState<number | null>(null);
+  // Peran akun yang login — akun guru/sekolah (2026-12-10) hanya melihat
+  // paket admin (baca saja): tanpa panel AI, tanpa buat/ubah/hapus soal.
+  const [role, setRole] = useState("");
+  const isGuru = role === "guru";
 
   async function loadPackages() {
     try {
@@ -107,6 +115,9 @@ export default function BankSoalPage() {
 
   useEffect(() => {
     loadPackages();
+    api<{ user: { role: string } }>("/api/me")
+      .then((d) => setRole(d.user.role ?? ""))
+      .catch(() => undefined);
   }, []);
 
   async function createPackage(e: React.FormEvent) {
@@ -154,6 +165,7 @@ export default function BankSoalPage() {
     setQImageCaption("");
     setQWeight(1);
     setQImage("");
+    setQExplanation("");
     setEditQId(null);
     setEditQNum(null);
   }
@@ -180,6 +192,7 @@ export default function BankSoalPage() {
     setQImageCaption(q.image_caption ?? "");
     setQWeight(Number(q.weight));
     setQImage(q.image_url ?? "");
+    setQExplanation(d.explanation ?? q.explanation ?? "");
     setErr("");
     setMsg("");
     // Formulir Ubah kini tampil langsung di bawah kartu soal yang sedang
@@ -187,7 +200,7 @@ export default function BankSoalPage() {
   }
 
   function buildDraft(): DraftQuestion {
-    const base = { question_text: qText, weight: qWeight, image_url: qImage || undefined, image_caption: qImageCaption || undefined };
+    const base = { question_text: qText, weight: qWeight, image_url: qImage || undefined, image_caption: qImageCaption || undefined, explanation: qExplanation.trim() || undefined };
     switch (qType) {
       case "pilihan_ganda":
         return {
@@ -329,6 +342,26 @@ export default function BankSoalPage() {
           onChange={(e) => setQText(e.target.value)}
           required
         />
+        {qText.trim() && (
+          <p className="hint" style={{ margin: "4px 0" }}>
+            Pratinjau (pecahan tampil dengan garis per asli):{" "}
+            <MathText text={qText} />
+          </p>
+        )}
+      </div>
+      <div className="form-row">
+        <label>Pembahasan (1-2 kalimat, level SD)</label>
+        <textarea
+          className="textarea"
+          rows={2}
+          value={qExplanation}
+          onChange={(e) => setQExplanation(e.target.value)}
+          placeholder="cth. Samakan penyebut menjadi 4, lalu jumlahkan pembilangnya."
+        />
+        <p className="hint" style={{ margin: "4px 0" }}>
+          Jelaskan mengapa kunci jawaban itu benar. Pembahasan tampil di
+          akun sekolah bersama kunci jawaban.
+        </p>
       </div>
 
       {(qType === "pilihan_ganda" || qType === "pilihan_ganda_kompleks") && (
@@ -520,27 +553,42 @@ export default function BankSoalPage() {
     </form>
   );
 
+  // Akun guru/sekolah hanya melihat paket ADMIN (owner_id null) —
+  // paket guru lain (dan paket lama milik guru itu sendiri) tidak
+  // tampil di halaman ini. Paket admin otomatis terlihat semua sekolah.
+  const visiblePackages = isGuru
+    ? packages.filter((p) => p.owner_id === null)
+    : packages;
+
   return (
     <div>
-      <h2>3. Bank Soal &amp; Multimedia</h2>
+      <h2>{isGuru ? "3. Bank Soal, Kunci & Pembahasan" : "3. Bank Soal & Multimedia"}</h2>
       <p className="page-sub">
-        Paket soal dimiliki per akun guru. Paket guru lain tidak terlihat di sini.
+        {isGuru
+          ? "Paket soal dibuat admin dan otomatis tampil di semua akun sekolah. Buka paket untuk melihat daftar soal, kunci jawaban, dan pembahasannya. Akun sekolah tidak dapat mengubah, menambah, atau menghapus soal."
+          : "Paket soal dibuat admin (Paket bersama) dan otomatis tampil di semua akun sekolah, lengkap dengan kunci jawaban dan pembahasan."}
       </p>
       {err && <div className="error">{err}</div>}
       {msg && <div className="success">{msg}</div>}
 
-      <AiGeneratorPanel
-        packages={packages}
-        onSaved={async (pkgId) => {
-          await loadPackages();
-          const d = await api<{ packages: PackageItem[] }>("/api/packages");
-          const pkg = d.packages.find((p) => p.id === pkgId);
-          if (pkg) await loadQuestions(pkg);
-        }}
-        setErr={setErr}
-        setMsg={setMsg}
-      />
+      {/* Panel "Buat Soal dengan AI" HANYA untuk admin — akun guru/sekolah
+          tidak lagi generate soal (2026-12-10), jadi panel ini tidak
+          dirender sama sekali untuk guru. */}
+      {!isGuru && (
+        <AiGeneratorPanel
+          packages={packages}
+          onSaved={async (pkgId) => {
+            await loadPackages();
+            const d = await api<{ packages: PackageItem[] }>("/api/packages");
+            const pkg = d.packages.find((p) => p.id === pkgId);
+            if (pkg) await loadQuestions(pkg);
+          }}
+          setErr={setErr}
+          setMsg={setMsg}
+        />
+      )}
 
+      {!isGuru && (
       <div className="card">
         <h3>Buat Paket Soal</h3>
         <form onSubmit={createPackage}>
@@ -578,6 +626,7 @@ export default function BankSoalPage() {
           </div>
         </form>
       </div>
+      )}
 
       <div className="card">
         <h3>Daftar Paket</h3>
@@ -593,7 +642,7 @@ export default function BankSoalPage() {
               </tr>
             </thead>
             <tbody>
-              {packages.map((p) => (
+              {visiblePackages.map((p) => (
                 <tr key={p.id}>
                   <td className="wrap">{p.title}</td>
                   <td>{p.subject || "—"}</td>
@@ -616,7 +665,7 @@ export default function BankSoalPage() {
                       <button className="btn btn-sm" onClick={() => loadQuestions(p)}>
                         Lihat Soal
                       </button>
-                      {p.editable && (
+                      {p.editable && !isGuru && (
                         <button
                           className="btn btn-sm btn-danger"
                           onClick={() => deletePackage(p)}
@@ -631,8 +680,12 @@ export default function BankSoalPage() {
             </tbody>
           </table>
         </div>
-        {packages.length === 0 && (
-          <p className="muted mt">Belum ada paket soal yang terlihat untuk Anda.</p>
+        {visiblePackages.length === 0 && (
+          <p className="muted mt">
+            {isGuru
+              ? "Belum ada paket soal dari admin. Paket akan tampil otomatis di sini setelah admin membuat paket soal."
+              : "Belum ada paket soal yang terlihat untuk Anda."}
+          </p>
         )}
       </div>
 
@@ -670,7 +723,7 @@ export default function BankSoalPage() {
                     tidak dinilai. Hapus soal ini atau buat ulang sebagai PG
                     / PGK MCMA / PGK Kategori.
                   </p>
-                  {selected.editable && (
+                  {selected.editable && !isGuru && (
                     <div className="btn-row">
                       <button
                         className="btn btn-sm btn-danger"
@@ -697,7 +750,7 @@ export default function BankSoalPage() {
                 }}
               >
                 <strong>
-                  {i + 1}. {q.question_text}
+                  {i + 1}. <MathText text={q.question_text} />
                 </strong>{" "}
                 <span className="badge badge-blue">{typeLabel(q.type)}</span>{" "}
                 <span className="badge badge-blue">Bobot {Number(q.weight)}</span>
@@ -725,7 +778,7 @@ export default function BankSoalPage() {
                         const v = (d.correct_values ?? [])[i];
                         return (
                           <li key={i}>
-                            {o} —{" "}
+                            <MathText text={o} /> —{" "}
                             <strong style={{ color: "var(--success)" }}>
                               {v ? first : second}
                             </strong>
@@ -750,7 +803,7 @@ export default function BankSoalPage() {
                             color: isKey ? "var(--success)" : undefined,
                           }}
                         >
-                          {o}
+                          <MathText text={o} />
                           {isKey ? " ✓ (kunci)" : ""}
                         </li>
                       );
@@ -760,7 +813,15 @@ export default function BankSoalPage() {
                 <p className="hint" style={{ margin: "4px 0" }}>
                   {keySummary(q)}
                 </p>
-                {selected.editable && (
+                <p style={{ margin: "6px 0", background: "var(--surface-muted, #f6f1e7)", border: "1px solid var(--border)", borderRadius: 8, padding: "8px 10px" }}>
+                  <strong>Pembahasan:</strong>{" "}
+                  {q.explanation?.trim() ? (
+                    <MathText text={q.explanation} />
+                  ) : (
+                    <span className="muted">—</span>
+                  )}
+                </p>
+                {selected.editable && !isGuru && (
                   <div className="btn-row">
                     <button className="btn btn-sm" onClick={() => startEditQ(q, i + 1)}>
                       Ubah
@@ -781,8 +842,14 @@ export default function BankSoalPage() {
             <p className="muted">Belum ada soal di paket ini.</p>
           )}
 
-          {selected.editable && !editQId && questionForm}
-          {!selected.editable && (
+          {selected.editable && !editQId && !isGuru && questionForm}
+          {isGuru && (
+            <p className="hint">
+              Paket dari admin — akun sekolah hanya dapat melihat daftar soal,
+              kunci jawaban, dan pembahasan di atas.
+            </p>
+          )}
+          {!selected.editable && !isGuru && (
             <p className="hint">
               Paket ini bukan milik Anda (atau paket bersama) — hanya admin yang
               dapat mengubahnya.
@@ -819,6 +886,15 @@ function AiGeneratorPanel({
   const [materialFileName, setMaterialFileName] = useState("");
   const [materialTruncated, setMaterialTruncated] = useState(false);
   const [uploadBusy, setUploadBusy] = useState(false);
+  // Bahan tersimpan (alur baru): upload -> SIMPAN ke database -> baru
+  // "Ekstrak Soal". materialId dipakai generate supaya AI membaca bahan
+  // yang sudah tersimpan, bukan teks yang dikirim ulang dari browser.
+  const [materialId, setMaterialId] = useState<number | null>(null);
+  const [materialSaved, setMaterialSaved] = useState(false);
+  const [savedMaterials, setSavedMaterials] = useState<
+    { id: number; fileName: string; kind: string; text: string; truncated: boolean; charCount: number; images: { name: string; dataUrl: string }[]; createdAt: string }[]
+  >([]);
+  const [savedMaterialsNote, setSavedMaterialsNote] = useState("");
   const [difficulty, setDifficulty] = useState<Difficulty>("sedang");
   const [counts, setCounts] = useState<Record<QuestionType, number>>({
     pilihan_ganda: 5,
@@ -837,11 +913,25 @@ function AiGeneratorPanel({
   const [drafts, setDrafts] = useState<DraftQuestion[] | null>(null);
   const [rejected, setRejected] = useState(0);
   const [warnings, setWarnings] = useState<string[]>([]);
+  // Jumlah yang diminta / masih kurang (per jenis) dari generate terakhir
+  // — dipakai tombol "Lanjutkan Sisa".
+  const [requestedCounts, setRequestedCounts] = useState<Record<QuestionType, number> | null>(null);
+  const [missingCounts, setMissingCounts] = useState<Record<QuestionType, number> | null>(null);
+  const [quotaExhausted, setQuotaExhausted] = useState(false);
+  const missingTotal = missingCounts
+    ? COUNT_FIELDS.reduce((s, f) => s + (missingCounts[f.key] || 0), 0)
+    : 0;
+  const missingLabel = missingCounts
+    ? COUNT_FIELDS.filter((f) => (missingCounts[f.key] || 0) > 0)
+        .map((f) => `${f.label.replace(" (MCMA)", "")} ${missingCounts[f.key]}`)
+        .join(" • ")
+    : "";
   const [busy, setBusy] = useState(false);
   const [target, setTarget] = useState<string>("new");
   const [newTitle, setNewTitle] = useState("");
 
   useEffect(() => {
+    void loadSavedMaterials();
     api<{ configured: boolean }>("/api/ai-generate")
       .then((d) => setConfigured(d.configured))
       .catch(() => setConfigured(false));
@@ -860,25 +950,85 @@ function AiGeneratorPanel({
   const effectiveRombel = rombel || rombelOptions[0] || "";
   const editablePackages = packages.filter((p) => p.editable);
 
+  async function loadSavedMaterials() {
+    try {
+      const d = await api<{
+        materials: { id: number; fileName: string; kind: string; text: string; truncated: boolean; charCount: number; images: { name: string; dataUrl: string }[]; createdAt: string }[];
+        tableMissing?: boolean;
+      }>("/api/ai-generate/materials");
+      setSavedMaterials(d.materials ?? []);
+      setSavedMaterialsNote(
+        d.tableMissing
+          ? "Tabel bahan belum ada — jalankan migrasi-bahan-tka.sql sekali di Supabase supaya bahan tersimpan."
+          : ""
+      );
+    } catch {
+      setSavedMaterials([]);
+    }
+  }
+
+  async function useSavedMaterial(m: {
+    id: number; fileName: string; text: string; truncated: boolean; images: { name: string; dataUrl: string }[];
+  }) {
+    setMaterial(m.text);
+    setMaterialImages(m.images ?? []);
+    setMaterialFileName(m.fileName);
+    setMaterialTruncated(Boolean(m.truncated));
+    setMaterialId(m.id);
+    setMaterialSaved(true);
+    setMsg(`Bahan tersimpan "${m.fileName}" dipakai — klik "Ekstrak Soal" untuk membuat soal dari bahan ini.`);
+  }
+
   async function uploadMaterial(file: File) {
     setErr("");
     setMsg("");
     setUploadBusy(true);
     try {
+      // Validasi di sisi client dulu supaya pesan langsung jelas.
+      const lower = file.name.toLowerCase();
+      if (!lower.endsWith(".pdf") && !lower.endsWith(".docx")) {
+        throw new Error("Format file tidak didukung. Unggah bahan dalam format PDF atau Word (.docx).");
+      }
+      if (file.size > 10 * 1024 * 1024) {
+        throw new Error("Ukuran file maksimal 10 MB.");
+      }
       const form = new FormData();
       form.append("file", file);
       const r = await fetch("/api/ai-generate/upload-material", { method: "POST", body: form });
-      const d = await r.json();
-      if (!r.ok) throw new Error(d.error ?? "Gagal membaca file bahan.");
+      // PENTING: baca sebagai TEKS dulu, baru parse JSON bila memang JSON.
+      // Respons HTML (route belum ada di deployment live, halaman error
+      // Vercel, sesi habis) sebelumnya melempar "Unexpected token '<'..."
+      // yang tidak memberi tahu apa-apa.
+      const { data: d, isJson, errorMessage } = await readJsonSafe<{
+        fileName: string; text: string; images?: { name: string; dataUrl: string }[];
+        truncated?: boolean; charCount?: number; materialId?: number | null;
+        saved?: boolean; saveNote?: string | null; error?: string;
+      }>(r);
+      if (!r.ok) {
+        if (isJson && d?.error) throw new Error(d.error);
+        throw new Error(errorMessage ?? "Gagal membaca file bahan.");
+      }
+      if (!isJson || !d) {
+        throw new Error(errorMessage ?? "Server mengembalikan data yang tidak dikenali.");
+      }
       setMaterial(d.text);
       setMaterialImages(d.images ?? []);
       setMaterialFileName(d.fileName);
       setMaterialTruncated(Boolean(d.truncated));
+      setMaterialId(d.materialId ?? null);
+      setMaterialSaved(Boolean(d.saved));
       setMsg(
-        `Bahan "${d.fileName}" terbaca: ${d.charCount} karakter teks` +
-          (d.images?.length ? `, ${d.images.length} gambar terdeteksi.` : ", tanpa gambar.") +
-          (d.truncated ? " Teks dipotong ke batas prompt." : "")
+        (d.saved
+          ? `✓ Bahan tersimpan: "${d.fileName}", ${d.charCount} karakter teks` +
+            (d.images?.length ? `, ${d.images.length} gambar terdeteksi.` : ", tanpa gambar.") +
+            (d.truncated ? " Teks dipotong ke batas prompt." : "") +
+            " Klik \"Ekstrak Soal\" untuk membuat soal dari bahan ini."
+          : `Bahan "${d.fileName}" terbaca: ${d.charCount} karakter teks` +
+            (d.images?.length ? `, ${d.images.length} gambar terdeteksi.` : ", tanpa gambar.") +
+            (d.truncated ? " Teks dipotong ke batas prompt." : "")) +
+          (d.saveNote ? ` ${d.saveNote}` : "")
       );
+      void loadSavedMaterials();
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Gagal membaca file bahan.");
     } finally {
@@ -899,25 +1049,45 @@ function AiGeneratorPanel({
     );
   }
 
-  async function generate() {
+  /**
+   * Generate soal dengan AI.
+   * - generate(false): generate baru dengan jumlah di atas.
+   * - generate(true) — "Lanjutkan Sisa": hanya membuat jumlah yang MASIH
+   *   KURANG per jenis (missingCounts), dan draf baru ditambahkan ke draf
+   *   yang sudah ada — soal yang sudah dibuat tidak dibuat ulang.
+   * Server menjalankan potongan BERURUTAN (bukan paralel) supaya kuota
+   * gratis Gemini tidak langsung habis; bila tetap kurang, UI menampilkan
+   * jumlah pastinya dan tombol ini, bukan mengklaim jumlah penuh.
+   */
+  async function generate(resume = false) {
     setErr("");
     setMsg("");
     setBusy(true);
     try {
+      const useCounts = resume && missingCounts ? missingCounts : counts;
+      const existing = resume && drafts ? drafts.map((d) => d.question_text) : [];
       const d = await api<{
         drafts: DraftQuestion[];
         rejected: number;
         rejectedErrors: string[];
         warnings?: string[];
+        requested?: Record<QuestionType, number>;
+        got?: Record<QuestionType, number>;
+        missing?: Record<QuestionType, number>;
+        quotaExhausted?: boolean;
+        incomplete?: boolean;
       }>("/api/ai-generate", {
         method: "POST",
         body: JSON.stringify({
           subject: subject.trim(),
           material: material.trim(),
+          // Bila bahan sudah tersimpan, server membaca bahan dari database.
+          materialId: materialId ?? undefined,
           rombel: effectiveRombel,
-          counts,
+          counts: useCounts,
           difficulty,
           imageCount: materialImages.length,
+          existingTexts: existing,
           // Kerangka TKA 2026: BIN = kompetensi; Matematika = unsur + level.
           tka: isBinSubject
             ? {
@@ -943,10 +1113,24 @@ function AiGeneratorPanel({
         }
         return dr;
       });
-      setDrafts(withImages);
+      const merged = resume && drafts ? [...drafts, ...withImages] : withImages;
+      // Dedup: soal yang sama (teks sama) tidak masuk dua kali.
+      const seenTexts = new Set<string>();
+      const deduped = merged.filter((dr) => {
+        const k = dr.question_text.trim().toLowerCase();
+        if (seenTexts.has(k)) return false;
+        seenTexts.add(k);
+        return true;
+      });
+      setDrafts(deduped);
       setRejected(d.rejected);
       setWarnings(d.warnings ?? []);
-      if (d.drafts.length === 0) {
+      setQuotaExhausted(Boolean(d.quotaExhausted));
+      if (d.requested) {
+        setRequestedCounts(resume && requestedCounts ? requestedCounts : d.requested);
+      }
+      setMissingCounts(d.missing ?? null);
+      if (d.drafts.length === 0 && !resume) {
         setErr("AI tidak menghasilkan soal yang valid kali ini. Coba lagi atau perjelas materinya.");
       }
     } catch (e) {
@@ -1062,7 +1246,14 @@ function AiGeneratorPanel({
           className="textarea"
           rows={2}
           value={material}
-          onChange={(e) => setMaterial(e.target.value)}
+          onChange={(e) => {
+            setMaterial(e.target.value);
+            // Materi diubah manual -> bahan tersimpan tidak lagi cocok.
+            if (materialId !== null) {
+              setMaterialId(null);
+              setMaterialSaved(false);
+            }
+          }}
           placeholder="cth. Pecahan sederhana: mengenal 1/2, 1/3, 1/4 dan pecahan senilai."
         />
       </div>
@@ -1176,10 +1367,27 @@ function AiGeneratorPanel({
         </p>
         {materialFileName && (
           <p className="hint">
-            Bahan: <strong>{materialFileName}</strong> — {material.length} karakter
+            {materialSaved ? "✓ Bahan tersimpan: " : "Bahan: "}
+            <strong>{materialFileName}</strong> — {material.length} karakter
             {materialTruncated ? " (dipotong ke batas prompt)" : ""}
             {materialImages.length > 0 ? ` — ${materialImages.length} gambar terdeteksi` : " — tanpa gambar"}.
           </p>
+        )}
+        {savedMaterialsNote && <p className="hint">{savedMaterialsNote}</p>}
+        {savedMaterials.length > 0 && (
+          <div className="mt">
+            <p className="hint" style={{ marginBottom: 4 }}>Bahan yang sudah tersimpan — klik untuk dipakai lagi:</p>
+            {savedMaterials.map((m) => (
+              <div key={m.id} style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 4, flexWrap: "wrap" }}>
+                <span style={{ fontSize: 13 }}>
+                  {m.fileName} — {m.charCount} karakter{m.images.length > 0 ? `, ${m.images.length} gambar` : ""}
+                </span>
+                <button type="button" className="btn btn-sm" disabled={uploadBusy || busy} onClick={() => void useSavedMaterial(m)}>
+                  Pakai bahan ini
+                </button>
+              </div>
+            ))}
+          </div>
         )}
         {materialImages.length > 0 && (
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 6 }}>
@@ -1254,16 +1462,54 @@ function AiGeneratorPanel({
             busy || configured !== true || !subject.trim() || !material.trim() ||
             !effectiveRombel || total === 0 || total > 40
           }
-          onClick={generate}
+          onClick={() => generate(false)}
+          title="Bahan harus tersimpan dulu (upload PDF/Word) atau materi diketik manual, baru soal diekstrak dari bahan itu"
         >
-          {busy && !drafts ? "AI sedang menyusun soal…" : drafts ? "Buat Ulang" : "Buat Soal"}
+          {busy && !drafts ? "AI sedang mengekstrak soal…" : drafts ? "Ekstrak Ulang" : "Ekstrak Soal"}
         </button>
+        {!material.trim() && (
+          <p className="hint" style={{ marginTop: 6 }}>
+            Unggah bahan PDF/Word dulu — bahan akan tersimpan — atau ketik materi di atas, lalu klik Ekstrak Soal.
+          </p>
+        )}
         <span className="hint">Total: {total} soal</span>
       </div>
 
       {drafts && drafts.length > 0 && (
         <div className="mt">
           <h3>Draf Soal — Tinjau &amp; Ubah Sebelum Disimpan</h3>
+          {requestedCounts && (
+            <p className="hint">
+              Berhasil dibuat: <strong>{drafts.length}</strong> dari{" "}
+              <strong>
+                {COUNT_FIELDS.reduce((s, f) => s + (requestedCounts[f.key] || 0), 0)}
+              </strong>{" "}
+              soal yang diminta
+              {missingTotal > 0
+                ? ` — masih kurang ${missingTotal} soal (${missingLabel}).`
+                : " — lengkap, jumlah sudah sesuai."}
+            </p>
+          )}
+          {missingTotal > 0 && (
+            <div className="btn-row" style={{ marginBottom: 8 }}>
+              <button
+                className="btn btn-primary"
+                type="button"
+                disabled={busy || configured !== true}
+                onClick={() => generate(true)}
+                title="Hanya membuat soal yang masih kurang, tanpa mengulang soal yang sudah ada"
+              >
+                ⏩ Lanjutkan Sisa ({missingLabel})
+              </button>
+              {quotaExhausted && (
+                <span className="hint">
+                  Kuota gratis Gemini habis — tunggu beberapa saat sampai kuota
+                  pulih, baru klik Lanjutkan Sisa. Kuota tidak bisa dipulihkan
+                  dari kode; bila sering habis, pakai kunci API lain.
+                </span>
+              )}
+            </div>
+          )}
           {rejected > 0 && (
             <p className="hint">
               {rejected} draf dari AI ditolak karena tidak valid dan tidak ditampilkan.
@@ -1389,6 +1635,29 @@ function DraftEditor({
         value={draft.question_text}
         onChange={(e) => onChange({ ...draft, question_text: e.target.value })}
       />
+      <p className="hint" style={{ margin: "4px 0" }}>
+        Pratinjau (pecahan tampil dengan garis per asli):{" "}
+        <MathText text={draft.question_text} />
+      </p>
+      <div className="form-row mt">
+        <label>Pembahasan (1-2 kalimat, level SD)</label>
+        <textarea
+          className="textarea"
+          rows={2}
+          value={draft.explanation ?? ""}
+          onChange={(e) => onChange({ ...draft, explanation: e.target.value })}
+          placeholder="cth. Samakan penyebut menjadi 4, lalu jumlahkan pembilangnya."
+        />
+        <p className="hint" style={{ margin: "4px 0" }}>
+          Jelaskan mengapa kunci jawaban itu benar — tampil di akun sekolah
+          bersama kunci jawaban.
+          {(draft.explanation ?? "").trim() && (
+            <>
+              {" "}Pratinjau: <MathText text={draft.explanation ?? ""} />
+            </>
+          )}
+        </p>
+      </div>
       {(draft.type === "pilihan_ganda" || draft.type === "pilihan_ganda_kompleks") && (
         <div className="mt">
           {draft.options.map((opt, oi) => {

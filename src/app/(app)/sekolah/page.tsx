@@ -26,6 +26,7 @@ export default function SekolahPage() {
     school_address: "",
     school_principal: "",
     school_year: "",
+    app_title: "TKA SIMULATOR",
   });
   const [isAdmin, setIsAdmin] = useState(false);
   const [aiKey, setAiKey] = useState("");
@@ -86,6 +87,7 @@ export default function SekolahPage() {
         school_address: s.settings.school_address ?? "",
         school_principal: s.settings.school_principal ?? "",
         school_year: s.settings.school_year ?? "",
+        app_title: s.settings.app_title ?? "TKA SIMULATOR",
       });
       setAiKeyConfigured(s.settings.gemini_api_key_configured === "true");
       setAiModel(s.settings.gemini_model ?? "");
@@ -149,6 +151,9 @@ export default function SekolahPage() {
     try {
       await api("/api/settings", { method: "PUT", body: JSON.stringify(settings) });
       setMsg("Profil sekolah disimpan.");
+      // Beri tahu AppShell (sidebar semua halaman) supaya judul baru
+      // langsung tampil tanpa reload penuh.
+      window.dispatchEvent(new Event("app-title-changed"));
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Gagal menyimpan.");
     } finally {
@@ -355,7 +360,7 @@ export default function SekolahPage() {
 
   return (
     <div>
-      <h2>1. Data Sekolah &amp; Pengguna — TKA SIMULATOR</h2>
+      <h2>1. Data Sekolah &amp; Pengguna — {settings.app_title || "TKA SIMULATOR"}</h2>
       {isAdmin && (
         <div className="card">
           <h3>Sekolah (TKA v2 — 1 guru = 1 sekolah, Kelas VI, ~38 sekolah)</h3>
@@ -395,6 +400,20 @@ export default function SekolahPage() {
       <div className="card">
         <h3>Profil Sekolah</h3>
         <form onSubmit={saveSettings}>
+          <div className="form-row">
+            <label>Judul Aplikasi</label>
+            <input
+              className="input"
+              value={settings.app_title}
+              onChange={(e) => setSettings({ ...settings, app_title: e.target.value })}
+              maxLength={100}
+              placeholder="TKA SIMULATOR"
+            />
+            <p className="hint">
+              Tampil di halaman login dan di semua halaman pengguna. Setelah
+              disimpan, judul baru langsung terlihat semua pengguna.
+            </p>
+          </div>
           <div className="form-inline">
             <div className="form-row">
               <label>Nama Sekolah</label>

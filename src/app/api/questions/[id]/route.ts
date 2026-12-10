@@ -24,6 +24,13 @@ export async function PUT(
   const { id } = await params;
   const q = await loadQuestion(id);
   if (!q) return NextResponse.json({ error: "Soal tidak ditemukan." }, { status: 404 });
+  // Ubah soal HANYA admin (2026-12-10): akun guru/sekolah baca saja.
+  if (me.role === "guru") {
+    return NextResponse.json(
+      { error: "Akun sekolah hanya dapat melihat soal, tidak dapat mengubahnya." },
+      { status: 403 }
+    );
+  }
   if (!canEditPackage(me, { owner_id: q.owner_id, school_id: q.school_id })) {
     return NextResponse.json(
       { error: "Paket ini bukan milik Anda dan tidak dapat diubah." },
@@ -44,6 +51,7 @@ export async function PUT(
     answer: Record<string, unknown> | null;
     image_url?: string | null;
     image_caption?: string | null;
+    explanation?: string;
   };
   if (typeof body.type === "string" && body.type) {
     const v = validateDraft({ ...body, weight });
@@ -72,21 +80,43 @@ export async function PUT(
       answer: null,
     };
   }
-  await query(
-    `UPDATE questions SET question_text = $1, options = $2, correct_index = $3,
-     weight = $4, image_url = $5, image_caption = $6, type = $7, answer = $8 WHERE id = $9`,
-    [
-      rowData.question_text,
-      JSON.stringify(rowData.options),
-      rowData.correct_index,
-      weight,
-      rowData.image_url ?? imageUrl,
-      rowData.image_caption ?? imageCaption,
-      rowData.type,
-      rowData.answer ? JSON.stringify(rowData.answer) : null,
-      id,
-    ]
-  );
+  // Pembahasan ikut tersimpan; bila kolom belum ada, simpan tanpa kolom itu.
+  try {
+    await query(
+      `UPDATE questions SET question_text = $1, options = $2, correct_index = $3,
+       weight = $4, image_url = $5, image_caption = $6, type = $7, answer = $8,
+       explanation = $9 WHERE id = $10`,
+      [
+        rowData.question_text,
+        JSON.stringify(rowData.options),
+        rowData.correct_index,
+        weight,
+        rowData.image_url ?? imageUrl,
+        rowData.image_caption ?? imageCaption,
+        rowData.type,
+        rowData.answer ? JSON.stringify(rowData.answer) : null,
+        rowData.explanation ?? "",
+        id,
+      ]
+    );
+  } catch (e) {
+    if (!(e instanceof Error) || !/explanation/.test(e.message)) throw e;
+    await query(
+      `UPDATE questions SET question_text = $1, options = $2, correct_index = $3,
+       weight = $4, image_url = $5, image_caption = $6, type = $7, answer = $8 WHERE id = $9`,
+      [
+        rowData.question_text,
+        JSON.stringify(rowData.options),
+        rowData.correct_index,
+        weight,
+        rowData.image_url ?? imageUrl,
+        rowData.image_caption ?? imageCaption,
+        rowData.type,
+        rowData.answer ? JSON.stringify(rowData.answer) : null,
+        id,
+      ]
+    );
+  }
   return NextResponse.json({ ok: true });
 }
 
@@ -99,6 +129,13 @@ export async function DELETE(
   const { id } = await params;
   const q = await loadQuestion(id);
   if (!q) return NextResponse.json({ error: "Soal tidak ditemukan." }, { status: 404 });
+  // Hapus soal HANYA admin (2026-12-10): akun guru/sekolah baca saja.
+  if (me.role === "guru") {
+    return NextResponse.json(
+      { error: "Akun sekolah hanya dapat melihat soal, tidak dapat menghapusnya." },
+      { status: 403 }
+    );
+  }
   if (!canEditPackage(me, { owner_id: q.owner_id, school_id: q.school_id })) {
     return NextResponse.json(
       { error: "Paket ini bukan milik Anda dan tidak dapat diubah." },

@@ -12,6 +12,7 @@ import {
   type GenerateCounts,
 } from "@/lib/ai-generate";
 import type { QuestionType } from "@/lib/question-types";
+import { getMaterial } from "@/lib/materials";
 import {
   BIN_COMPETENCIES,
   MATH_ELEMENTS,
@@ -26,9 +27,13 @@ import {
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-/** Status kunci API — hanya memberi tahu SUDAH/BELUM diatur, bukan nilainya. */
+/**
+ * Status kunci API — hanya memberi tahu SUDAH/BELUM diatur, bukan nilainya.
+ * Generate soal HANYA untuk admin (2026-12-10): akun guru/sekolah tidak
+ * lagi membuat soal — paket admin otomatis tampil di akun mereka.
+ */
 export async function GET() {
-  const me = await requireUser(["admin", "guru"]);
+  const me = await requireUser(["admin"]);
   if (me instanceof Response) return me;
   const { configured } = await resolveGeminiApiKey();
   return NextResponse.json({ configured });
@@ -63,7 +68,9 @@ function parseCounts(body: Record<string, unknown>): GenerateCounts | string {
 }
 
 export async function POST(req: Request) {
-  const me = await requireUser(["admin", "guru"]);
+  // Generate soal HANYA untuk admin — guru yang mencoba langsung ke API
+  // ditolak 403 (bukan hanya tombolnya yang disembunyikan).
+  const me = await requireUser(["admin"]);
   if (me instanceof Response) return me;
   let body: Record<string, unknown>;
   try {
@@ -72,8 +79,34 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Data tidak valid." }, { status: 400 });
   }
   const subject = String(body.subject ?? "").trim();
-  const material = String(body.material ?? "").trim();
+  let material = String(body.material ?? "").trim();
+  let imageCount = Number(body.imageCount ?? 0) || 0;
   const rombel = String(body.rombel ?? "").trim();
+  // Bahan tersimpan: bila client mengirim materialId, teks + gambar bahan
+  // diambil dari database (bahan yang sudah TERSIMPAN saat upload), bukan
+  // dari teks yang dikirim ulang client. Pemilik bahan diverifikasi.
+  const materialIdRaw = body.materialId;
+  if (materialIdRaw !== undefined && materialIdRaw !== null && materialIdRaw !== "") {
+    const materialId = Number(materialIdRaw);
+    if (!Number.isInteger(materialId) || materialId <= 0) {
+      return NextResponse.json({ error: "Bahan tersimpan tidak dikenal." }, { status: 400 });
+    }
+    const { material: saved, tableMissing } = await getMaterial(me, materialId);
+    if (tableMissing) {
+      return NextResponse.json(
+        { error: "Tabel bahan belum ada — jalankan migrasi-bahan-tka.sql sekali di Supabase, lalu upload ulang bahannya." },
+        { status: 400 }
+      );
+    }
+    if (!saved) {
+      return NextResponse.json(
+        { error: "Bahan tersimpan tidak ditemukan. Upload ulang file PDF/Word-nya." },
+        { status: 400 }
+      );
+    }
+    material = saved.text;
+    imageCount = saved.images.length;
+  }
   // TKA 2026 SD (Perkaban BSKAP 047/H/AN/2025): hanya 2 mata uji.
   if (!subject) {
     return NextResponse.json(
@@ -148,17 +181,9 @@ export async function POST(req: Request) {
   if (!rombel) {
     return NextResponse.json({ error: "Kelas wajib dipilih." }, { status: 400 });
   }
-  // Guru hanya boleh generate untuk kelas yang diampunya.
-  if (me.role === "guru") {
-    const mine = me.classes ?? [];
-    if (!mine.includes(rombel)) {
-      return NextResponse.json(
-        { error: `Anda tidak mengampu kelas ${rombel}.` },
-        { status: 403 }
-      );
-    }
-  } else {
-    // Admin: kelas harus dikenal (dari data siswa / penugasan guru).
+  // Admin: kelas harus dikenal (dari data siswa / penugasan guru).
+  // (Cabang guru dihapus 2026-12-10: generate hanya untuk admin.)
+  {
     const known = await allClasses();
     const assigned = await query<{ class_name: string }>(
       `SELECT DISTINCT class_name FROM teacher_classes`
@@ -201,12 +226,23 @@ export async function POST(req: Request) {
     );
   }
   try {
-    const imageCount =
-      typeof body.imageCount === "number" && body.imageCount > 0
-        ? Math.floor(body.imageCount)
-        : 0;
+    // imageCount dari bahan tersimpan (materialId) sudah dihitung di atas;
+    // bila tidak ada materialId, pakai angka dari client.
+    const finalImageCount =
+      materialIdRaw !== undefined && materialIdRaw !== null && materialIdRaw !== ""
+        ? imageCount
+        : typeof body.imageCount === "number" && body.imageCount > 0
+          ? Math.floor(body.imageCount)
+          : 0;
+    // "Lanjutkan Sisa": teks soal yang sudah ada — soal baru tidak boleh
+    // sama dengan ini (dedup di server).
+    const existingTexts = Array.isArray(body.existingTexts)
+      ? (body.existingTexts as unknown[])
+          .filter((x): x is string => typeof x === "string" && x.trim() !== "")
+          .slice(0, 100)
+      : [];
     const result = await generateDraftQuestions(
-      { subject, material, rombel, counts, difficulty, imageCount, tka },
+      { subject, material, rombel, counts, difficulty, imageCount: finalImageCount, tka, existingTexts },
       { apiKey: key }
     );
     return NextResponse.json({
@@ -214,6 +250,11 @@ export async function POST(req: Request) {
       rejected: result.rejected,
       rejectedErrors: result.rejectedErrors,
       warnings: result.warnings,
+      requested: result.requested,
+      got: result.got,
+      missing: result.missing,
+      quotaExhausted: result.quotaExhausted,
+      incomplete: result.incomplete,
     });
   } catch (e) {
     const msg =

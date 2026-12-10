@@ -16,6 +16,7 @@ import {
   isCategoryPair,
   type CategoryPair,
 } from "./tka-framework";
+import { normalizeMathText } from "./math-text";
 
 export type QuestionType =
   | "pilihan_ganda"
@@ -81,6 +82,12 @@ export interface DraftQuestion {
   weight: number;
   image_url?: string;
   image_caption?: string;
+  /**
+   * Pembahasan (1-2 kalimat, level SD): menjelaskan mengapa kunci
+   * jawaban itu benar. Dihasilkan AI saat generate, bisa diubah admin.
+   * Soal lama tidak punya pembahasan -> "" (ditampilkan "—").
+   */
+  explanation?: string;
 }
 
 export type ValidateResult =
@@ -137,7 +144,8 @@ function normalizeKategori(
   d: Record<string, unknown>,
   text: string,
   weight: number,
-  img: { image_url?: string; image_caption?: string }
+  img: { image_url?: string; image_caption?: string },
+  explanation = ""
 ): ValidateResult {
   const pair: CategoryPair = isCategoryPair(d.category_pair)
     ? d.category_pair
@@ -176,6 +184,7 @@ function normalizeKategori(
       correct_values: values,
       weight,
       ...img,
+      explanation,
     },
   };
 }
@@ -195,11 +204,23 @@ export function validateDraft(input: unknown): ValidateResult {
   // dinormalisasi menjadi PGK Kategori (pasangan Benar/Salah).
   const type = d.type === "benar_salah" ? "pgk_kategori" : d.type;
   if (!isQuestionType(type)) return { ok: false, error: "Jenis soal tidak dikenal." };
-  const text = asNonEmptyString(d.question_text);
+  // Simbol matematika dinormalisasi: "1/2" -> \frac{1}{2}, "12 x 3" ->
+  // "12 × 3", "24 : 4" -> "24 ÷ 4", "5 - 2" -> "5 − 2". Berlaku untuk
+  // teks soal DAN semua pilihan/pernyataan — jadi soal yang masuk ke
+  // bank soal selalu memakai simbol yang benar, apa pun yang ditulis AI
+  // atau guru. Tanggal dan URL tidak diubah.
+  const text = asNonEmptyString(normalizeMathText(d.question_text as string ?? ""));
   if (!text) return { ok: false, error: "Teks soal wajib diisi." };
   if (text.length > 2000) return { ok: false, error: "Teks soal terlalu panjang (maks. 2000 karakter)." };
   const img = imageFields(d);
   if ("error" in img) return { ok: false, error: img.error };
+  // Pembahasan: opsional, maks. 1000 karakter, simbol matematika
+  // dinormalisasi seperti teks soal. Soal lama / draf tanpa pembahasan
+  // -> "" (UI menampilkan "—"), tidak pernah error.
+  const explanationRaw = asNonEmptyString(d.explanation);
+  const explanation = explanationRaw
+    ? normalizeMathText(explanationRaw).slice(0, 1000)
+    : "";
   const weightRaw = d.weight === undefined ? 1 : Number(d.weight);
   const weight = Number.isFinite(weightRaw) && weightRaw > 0 && weightRaw <= 100 ? weightRaw : 1;
 
@@ -208,7 +229,7 @@ export function validateDraft(input: unknown): ValidateResult {
     if (!options || options.length !== 4) return { ok: false, error: "Pilihan ganda wajib memiliki tepat 4 pilihan jawaban." };
     const ci = Number(d.correct_index);
     if (!Number.isInteger(ci) || ci < 0 || ci > 3) return { ok: false, error: "Pilihan ganda wajib memiliki tepat 1 kunci jawaban." };
-    return { ok: true, draft: { type, question_text: text, options, correct_index: ci, weight, ...img } };
+    return { ok: true, draft: { type, question_text: text, options: options.map(normalizeMathText), correct_index: ci, weight, ...img, explanation } };
   }
   if (type === "pilihan_ganda_kompleks") {
     const options = asStringArray(d.options);
@@ -218,10 +239,16 @@ export function validateDraft(input: unknown): ValidateResult {
     if (uniq.length < 2 || uniq.some((x) => !Number.isInteger(x) || x < 0 || x >= options.length)) {
       return { ok: false, error: "Pilihan ganda kompleks wajib memiliki minimal 2 kunci jawaban yang valid." };
     }
-    return { ok: true, draft: { type, question_text: text, options, correct_index: null, correct_indexes: uniq.sort((a, b) => a - b), weight, ...img } };
+    return { ok: true, draft: { type, question_text: text, options: options.map(normalizeMathText), correct_index: null, correct_indexes: uniq.sort((a, b) => a - b), weight, ...img, explanation } };
   }
   // pgk_kategori (termasuk normalisasi dari benar_salah lama)
-  return normalizeKategori(d, text, weight, img);
+  const kat = normalizeKategori(d, text, weight, img, explanation);
+  if (!kat.ok) return kat;
+  // Pernyataan kategori juga dinormalisasi simbol matematikanya.
+  return {
+    ok: true,
+    draft: { ...kat.draft, options: kat.draft.options.map(normalizeMathText) },
+  };
 }
 
 export interface QuestionRowData {
@@ -232,14 +259,16 @@ export interface QuestionRowData {
   answer: Record<string, unknown> | null;
   image_url?: string | null;
   image_caption?: string | null;
+  explanation?: string;
 }
 
 export function draftToRow(draft: DraftQuestion): QuestionRowData {
+  const explanation = draft.explanation ?? "";
   switch (draft.type) {
     case "pilihan_ganda":
-      return { type: draft.type, question_text: draft.question_text, options: draft.options, correct_index: draft.correct_index ?? 0, answer: null, image_url: draft.image_url ?? null, image_caption: draft.image_caption ?? null };
+      return { type: draft.type, question_text: draft.question_text, options: draft.options, correct_index: draft.correct_index ?? 0, answer: null, image_url: draft.image_url ?? null, image_caption: draft.image_caption ?? null, explanation };
     case "pilihan_ganda_kompleks":
-      return { type: draft.type, question_text: draft.question_text, options: draft.options, correct_index: draft.correct_indexes?.[0] ?? 0, answer: { correct_indexes: draft.correct_indexes ?? [] }, image_url: draft.image_url ?? null, image_caption: draft.image_caption ?? null };
+      return { type: draft.type, question_text: draft.question_text, options: draft.options, correct_index: draft.correct_indexes?.[0] ?? 0, answer: { correct_indexes: draft.correct_indexes ?? [] }, image_url: draft.image_url ?? null, image_caption: draft.image_caption ?? null, explanation };
     case "pgk_kategori":
       return {
         type: draft.type,
@@ -249,6 +278,7 @@ export function draftToRow(draft: DraftQuestion): QuestionRowData {
         answer: { category_pair: draft.category_pair ?? "benar_salah", correct_values: draft.correct_values ?? [] },
         image_url: draft.image_url ?? null,
         image_caption: draft.image_caption ?? null,
+        explanation,
       };
   }
 }
@@ -269,6 +299,7 @@ export function rowToDraft(row: {
   weight?: number | string;
   image_url?: string | null;
   image_caption?: string | null;
+  explanation?: string | null;
 }): DraftQuestion | null {
   if (row.type === "menjodohkan") return null;
   const rawType = row.type === "benar_salah" ? "pgk_kategori" : row.type;
@@ -279,7 +310,9 @@ export function rowToDraft(row: {
   const img: { image_url?: string; image_caption?: string } = {};
   if (row.image_url) img.image_url = row.image_url;
   if (row.image_caption) img.image_caption = row.image_caption;
-  const base = { question_text: row.question_text, options, weight, ...img };
+  // Soal lama tidak punya kolom/nilai pembahasan -> "".
+  const explanation = typeof row.explanation === "string" ? row.explanation : "";
+  const base = { question_text: row.question_text, options, weight, ...img, explanation };
   switch (type) {
     case "pilihan_ganda":
       return { ...base, type, correct_index: row.correct_index ?? 0 };

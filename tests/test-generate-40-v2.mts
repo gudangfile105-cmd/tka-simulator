@@ -90,7 +90,10 @@ async function mockFetch(_url: string, init: { body: string }) {
   }
   let want = n;
   if (mode === "short" && count === 1 && n >= 5) want = n - 2;
-  if (mode === "alwaysShort") want = Math.max(1, Math.floor(n / 2));
+  // "Kurang terus-menerus": model bandel — tiap panggilan hanya
+  // mengembalikan 1 soal, berapa pun yang diminta. Dengan 4 panggilan
+  // per potongan (1 + 3 ulangan), potongan 5 soal tetap kurang.
+  if (mode === "alwaysShort") want = 1;
   if (mode === "duplicate" && count === 1 && n >= 5) want = n - 2;
   const qs = Array.from({ length: want }, (_, i) =>
     makeQ(type, mode === "duplicate" ? i : seq * 100 + i)
@@ -110,7 +113,7 @@ const input40: GenerateInput = {
   },
   difficulty: "sedang",
 };
-const opts = { apiKey: "kunci-palsu", fetchFn: mockFetch as unknown as typeof fetch, model: "gemini-3.8-flash" };
+const opts = { apiKey: "kunci-palsu", fetchFn: mockFetch as unknown as typeof fetch, model: "gemini-3.8-flash", sleepFn: async () => {} };
 const fivePG: GenerateInput = {
   ...input40,
   counts: { pilihan_ganda: 5, pilihan_ganda_kompleks: 0, pgk_kategori: 0 },
@@ -150,6 +153,10 @@ t("kurang terus: draf kurang dari 40", r.drafts.length < 40);
 t("kurang terus: peringatan berisi angka", r.warnings.some((w) => /hanya \d+ dari \d+/.test(w)));
 
 // 5. Retry mengembalikan soal yang sama -> duplikat dibuang, bukan ganda.
+// Mock "duplicate" memang tidak pernah mengembalikan soal baru (tiap
+// panggilan mengulang teks yang sama), jadi potongan tetap kurang 2
+// soal meski sudah diulang 3 kali — dan kekurangan itu dilaporkan
+// dengan angka pastinya, supaya guru bisa klik "Lanjutkan Sisa".
 calls.clear(); mode = "duplicate";
 r = await generateDraftQuestions(fivePG, opts);
 const texts = r.drafts.map((d) => d.question_text);

@@ -107,6 +107,10 @@ CREATE TABLE IF NOT EXISTS questions (
 --     WHERE type = 'benar_salah';
 ALTER TABLE questions ADD COLUMN IF NOT EXISTS type TEXT NOT NULL DEFAULT 'pilihan_ganda';
 ALTER TABLE questions ADD COLUMN IF NOT EXISTS answer JSONB;
+-- Pembahasan (2026-12-10): 1-2 kalimat level SD yang menjelaskan mengapa
+-- kunci jawaban benar; ditampilkan di "Bank Soal, Kunci & Pembahasan"
+-- akun sekolah. Soal lama tidak punya pembahasan -> "" (tampil "—").
+ALTER TABLE questions ADD COLUMN IF NOT EXISTS explanation TEXT NOT NULL DEFAULT '';
 
 CREATE TABLE IF NOT EXISTS schedules (
   id               SERIAL PRIMARY KEY,
@@ -175,3 +179,18 @@ CREATE INDEX IF NOT EXISTS idx_schedules_token ON schedules (token);
 CREATE INDEX IF NOT EXISTS idx_attempts_schedule ON attempts (schedule_id);
 CREATE INDEX IF NOT EXISTS idx_attempts_student ON attempts (student_id);
 CREATE INDEX IF NOT EXISTS idx_violations_attempt ON violation_logs (attempt_id);
+
+-- Bahan soal yang di-upload guru (tersimpan dulu sebelum "Ekstrak Soal").
+CREATE TABLE IF NOT EXISTS material_uploads (
+  id         SERIAL PRIMARY KEY,
+  user_id    INT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  school_id  INT REFERENCES schools (id) ON DELETE SET NULL,
+  file_name  TEXT NOT NULL,
+  kind       TEXT NOT NULL CHECK (kind IN ('pdf', 'docx')),
+  text       TEXT NOT NULL DEFAULT '',
+  truncated  BOOLEAN NOT NULL DEFAULT FALSE,
+  char_count INT NOT NULL DEFAULT 0,
+  images     JSONB NOT NULL DEFAULT '[]'::jsonb,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_material_uploads_user ON material_uploads (user_id, created_at DESC);

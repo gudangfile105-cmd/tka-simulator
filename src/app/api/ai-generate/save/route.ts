@@ -14,9 +14,10 @@ export const dynamic = "force-dynamic";
 /** Batas simpan mengikuti batas generate (40) supaya hasil generate bisa disimpan sekaligus. */
 const MAX_SAVE = MAX_GENERATE_TOTAL;
 
-/** Simpan draf soal hasil generate AI ke paket milik guru/admin. */
+/** Simpan draf soal hasil generate AI ke paket. Hanya admin (generate
+ *  hanya admin sejak 2026-12-10). */
 export async function POST(req: Request) {
-  const me = await requireUser(["admin", "guru"]);
+  const me = await requireUser(["admin"]);
   if (me instanceof Response) return me;
   let body: Record<string, unknown>;
   try {
@@ -96,20 +97,44 @@ export async function POST(req: Request) {
   let order = (max.rows[0]?.m ?? 0) + 1;
   for (const d of drafts) {
     const row = draftToRow(d);
-    await query(
-      `INSERT INTO questions (package_id, question_text, options, correct_index, weight, image_url, sort_order, type, answer)
-       VALUES ($1, $2, $3, $4, $5, NULL, $6, $7, $8)`,
-      [
-        packageId,
-        row.question_text,
-        JSON.stringify(row.options),
-        row.correct_index,
-        d.weight,
-        order++,
-        row.type,
-        row.answer ? JSON.stringify(row.answer) : null,
-      ]
-    );
+    // Pembahasan ikut tersimpan. Bila kolom explanation belum ada
+    // (migrasi-pembahasan-tka.sql belum dijalankan), simpan tanpa kolom
+    // itu supaya simpan tidak gagal total.
+    try {
+      await query(
+        `INSERT INTO questions (package_id, question_text, options, correct_index, weight, image_url, sort_order, type, answer, explanation)
+         VALUES ($1, $2, $3, $4, $5, NULL, $6, $7, $8, $9)`,
+        [
+          packageId,
+          row.question_text,
+          JSON.stringify(row.options),
+          row.correct_index,
+          d.weight,
+          order++,
+          row.type,
+          row.answer ? JSON.stringify(row.answer) : null,
+          row.explanation ?? "",
+        ]
+      );
+    } catch (e) {
+      if (!(e instanceof Error) || !/explanation/.test(e.message)) throw e;
+      await query(
+        `INSERT INTO questions (package_id, question_text, options, correct_index, weight, image_url, sort_order, type, answer)
+         VALUES ($1, $2, $3, $4, $5, NULL, $6, $7, $8)`,
+        [
+          packageId,
+          row.question_text,
+          JSON.stringify(row.options),
+          row.correct_index,
+          d.weight,
+          order - 1,
+          row.type,
+          row.answer ? JSON.stringify(row.answer) : null,
+        ]
+      );
+      // order sudah naik saat percobaan pertama (order++), jadi tidak
+      // perlu dinaikkan lagi di jalur fallback ini.
+    }
   }
   return NextResponse.json({ ok: true, packageId, saved: drafts.length });
 }

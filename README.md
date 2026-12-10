@@ -11,6 +11,13 @@ penyimpanan file lokal dan tidak ada kode khusus Muse.
   nama + kelas** (otomatis tercatat di daftar siswa kelas itu, tanpa
   NIS/kata sandi). Layar masuk **tidak menampilkan** contoh kredensial
   apa pun.
+- **Judul aplikasi bisa diubah admin**: di Data Sekolah & Pengguna →
+  Profil Sekolah ada kolom **Judul Aplikasi** (bawaan "TKA SIMULATOR").
+  Setelah disimpan, judul baru langsung tampil di halaman login dan di
+  semua halaman pengguna (sidebar) tanpa deploy ulang. Nama Sekolah yang
+  diubah di profil yang sama juga langsung tampil sebagai subjudul di
+  Beranda & Ringkasan. Judul di tab browser tetap "TKA SIMULATOR"
+  (metadata statis) — yang berubah adalah judul yang terlihat di halaman.
 - **Pengunci percobaan login (admin & guru)**: 5 kali kata sandi salah
   berturut-turut mengunci akun itu 15 menit (pesan "coba lagi dalam X
   menit"), lalu terbuka sendiri; login yang berhasil mereset hitungan
@@ -49,6 +56,30 @@ penyimpanan file lokal dan tidak ada kode khusus Muse.
   dengan angka pastinya ("hanya X dari Y soal"). Sebelumnya model
   kadang mengembalikan array valid tapi kurang dari yang diminta
   tanpa error, dan hasilnya diterima begitu saja — minta 40 pulang 20.
+- **Generate berjalan berurutan, bukan paralel** (perbaikan 2026-12-10,
+  laporan live: PG 6/16, MCMA 1/6, PGK Kategori gagal 429): 6 potongan
+  yang ditembakkan serentak langsung menghabiskan kuota gratis Gemini.
+  Kini satu panggilan Gemini pada satu waktu, jeda 3 detik antar
+  panggilan; tiap potongan diulang sampai 3 kali dengan backoff panjang
+  untuk 429 (15/30/60 detik). Bila satu generate 30 soal tidak muat
+  dalam batas waktu serverless, draf yang sudah ada dikembalikan
+  beserta jumlah yang masih kurang per jenis, dan guru bisa klik
+  **"Lanjutkan Sisa"** — hanya membuat soal yang kurang, tanpa
+  mengulang soal yang sudah ada. UI tidak pernah mengklaim 30 bila
+  yang dibuat hanya 7. Jujur: bila kuota gratis Gemini memang sudah
+  habis, kode tidak bisa memulihkannya — harus tunggu kuota pulih
+  atau pakai kunci API lain.
+- **Simbol matematika yang benar**: pecahan memakai garis per asli
+  `\frac{a}{b}` (pembilang di atas garis, penyebut di bawah), BUKAN
+  garis miring "1/2"; perkalian ×, pembagian ÷, pengurangan −. Prompt
+  AI mewajibkan simbol ini; bila AI tetap menulis "1/2", sistem
+  menormalisasinya menjadi `\frac{1}{2}` saat draf divalidasi/disimpan
+  (tanggal dan URL tidak diubah). Pecahan dirender bertingkat di editor
+  draf, daftar Bank Soal, pemain ujian, dan analisis butir soal.
+  Perbaikan 2026-12-10: di JSON, "\f" adalah form-feed, jadi "\frac"
+  dari Gemini sempat berubah menjadi ▲rac — parser JSON kini melindungi
+  perintah LaTeX (dan prompt meminta pecahan ditulis "\\frac" ganda),
+  dan teks lama yang sudah rusak diperbaiki otomatis saat ditampilkan.
 - **Unduh Leger CSV rapi di Excel Indonesia**: file memakai pemisah
   ";" (bukan ",") + BOM UTF-8, supaya dibuka langsung terbelah jadi
   7 kolom di Excel/LibreOffice Indonesia; tanggal selesai tanpa koma

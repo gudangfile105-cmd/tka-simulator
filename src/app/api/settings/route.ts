@@ -1,10 +1,13 @@
 import { NextResponse } from "next/server";
 import { query } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
+import { normalizeAppTitle } from "@/lib/app-title";
 
 export const dynamic = "force-dynamic";
 
-const KEYS = ["school_name", "school_address", "school_principal", "school_year"];
+// app_title = judul aplikasi yang tampil di halaman login dan di semua
+// halaman pengguna; diubah admin dari Profil Sekolah, tanpa deploy ulang.
+const KEYS = ["school_name", "school_address", "school_principal", "school_year", "app_title"];
 
 /**
  * Kunci API Gemini (gemini_api_key) TIDAK PERNAH dikembalikan nilainya —
@@ -34,6 +37,17 @@ export async function PUT(req: Request) {
   const me = await requireUser(["admin"]);
   if (me instanceof Response) return me;
   const body = await req.json();
+  // Judul aplikasi wajib tidak kosong dan maks. 100 karakter.
+  if (typeof body.app_title === "string") {
+    const title = normalizeAppTitle(body.app_title);
+    if (!title) {
+      return NextResponse.json(
+        { error: "Judul aplikasi tidak boleh kosong (maks. 100 karakter)." },
+        { status: 400 }
+      );
+    }
+    body.app_title = title;
+  }
   for (const k of KEYS) {
     if (typeof body[k] === "string") {
       await query(

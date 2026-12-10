@@ -24,11 +24,23 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
+  // Judul aplikasi — diambil dari server (diatur admin di Profil Sekolah),
+  // tanpa login. Gagal dimuat = pakai judul bawaan, halaman tetap jalan.
+  const [appTitle, setAppTitle] = useState("TKA SIMULATOR");
+
   useEffect(() => {
     // Daftar kelas yang dikenal sistem (untuk dropdown siswa).
     api<{ classes: string[]; schools?: { id: number; name: string }[] }>("/api/auth/classes")
       .then((d) => { setClasses(d.classes); if (d.schools) setSchools(d.schools); })
       .catch(() => setClasses([]));
+    api<{ app_title: string }>("/api/public-settings")
+      .then((d) => {
+        if (d.app_title?.trim()) {
+          setAppTitle(d.app_title.trim());
+          document.title = d.app_title.trim();
+        }
+      })
+      .catch(() => undefined);
   }, []);
 
   async function submitPetugas(e: React.FormEvent) {
@@ -70,7 +82,7 @@ export default function LoginPage() {
   return (
     <div className="login-wrap">
       <div className="login-card">
-        <h1>TKA SIMULATOR</h1>
+        <h1>{appTitle}</h1>
         <p className="sub">Tes Kemampuan Akademik &bull; Kelas VI</p>
 
         <div className="btn-row mb" role="tablist">

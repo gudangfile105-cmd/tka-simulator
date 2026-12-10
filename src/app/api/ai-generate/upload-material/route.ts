@@ -4,6 +4,7 @@ import {
   parseMaterialFile,
   MAX_MATERIAL_FILE_BYTES,
 } from "@/lib/material-parse";
+import { saveMaterial } from "@/lib/materials";
 
 export const dynamic = "force-dynamic";
 
@@ -11,12 +12,16 @@ export const dynamic = "force-dynamic";
  * POST /api/ai-generate/upload-material
  *
  * Guru meng-upload bahan soal (PDF / DOCX). Sistem mengekstrak teksnya
- * (+ mendeteksi gambar di dalam bahan) dan mengembalikannya sebagai draf
- * bahan — teks masuk ke kolom Materi, gambar bisa dilampirkan ke draf soal.
- * File TIDAK disimpan ke database; hanya hasil ekstraksi yang dikembalikan.
+ * (+ mendeteksi gambar di dalam bahan) dan MENYIMPAN hasilnya ke tabel
+ * material_uploads — baru setelah itu guru mengklik "Ekstrak Soal".
+ * Respons membawa materialId + saved:true bila tersimpan di database.
+ * Bila tabel belum ada (migrasi belum dijalankan), bahan tetap
+ * dikembalikan sebagai draf di memori (saved:false) dengan pesan jelas,
+ * supaya upload tidak gagal total.
  */
 export async function POST(req: Request) {
-  const me = await requireUser(["admin", "guru"]);
+  // Upload bahan HANYA untuk admin (generate hanya admin sejak 2026-12-10).
+  const me = await requireUser(["admin"]);
   if (me instanceof Response) return me;
   let form: FormData;
   try {
@@ -43,6 +48,7 @@ export async function POST(req: Request) {
   try {
     const buffer = Buffer.from(await file.arrayBuffer());
     const result = await parseMaterialFile(buffer, file.name, file.type);
+    const saved = await saveMaterial(me, result);
     return NextResponse.json({
       fileName: result.fileName,
       kind: result.kind,
@@ -50,6 +56,11 @@ export async function POST(req: Request) {
       truncated: result.truncated,
       charCount: result.text.length,
       images: result.images,
+      materialId: saved.id,
+      saved: saved.id !== null,
+      saveNote: saved.tableMissing
+        ? "Bahan belum tersimpan di database — jalankan migrasi-bahan-tka.sql sekali di Supabase, lalu upload ulang. Untuk sekarang bahan hanya tersimpan di halaman ini."
+        : null,
     });
   } catch (e) {
     return NextResponse.json(

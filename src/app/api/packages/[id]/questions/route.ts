@@ -29,7 +29,10 @@ export async function GET(
       { status: 403 }
     );
   }
-  const r = await query<{
+  // Pembahasan ikut dikirim (untuk "Bank Soal, Kunci & Pembahasan").
+  // Bila kolom explanation belum ada (migrasi belum dijalankan),
+  // kembalikan soal tanpa pembahasan ("") supaya halaman tidak gagal.
+  type QRow = {
     id: number;
     question_text: string;
     options: string[];
@@ -40,13 +43,28 @@ export async function GET(
     sort_order: number;
     type: string;
     answer: Record<string, unknown> | null;
-  }>(
-    `SELECT id, question_text, options, correct_index, weight, image_url, image_caption, sort_order,
-            type, answer
-     FROM questions WHERE package_id = $1 ORDER BY sort_order, id`,
-    [id]
-  );
-  return NextResponse.json({ questions: r.rows });
+    explanation?: string;
+  };
+  let rows: QRow[];
+  try {
+    const r = await query<QRow>(
+      `SELECT id, question_text, options, correct_index, weight, image_url, image_caption, sort_order,
+              type, answer, COALESCE(explanation, '') AS explanation
+       FROM questions WHERE package_id = $1 ORDER BY sort_order, id`,
+      [id]
+    );
+    rows = r.rows;
+  } catch (e) {
+    if (!(e instanceof Error) || !/explanation/.test(e.message)) throw e;
+    const r = await query<QRow>(
+      `SELECT id, question_text, options, correct_index, weight, image_url, image_caption, sort_order,
+              type, answer
+       FROM questions WHERE package_id = $1 ORDER BY sort_order, id`,
+      [id]
+    );
+    rows = r.rows.map((q) => ({ ...q, explanation: "" }));
+  }
+  return NextResponse.json({ questions: rows });
 }
 
 export async function POST(
@@ -58,6 +76,13 @@ export async function POST(
   const { id } = await params;
   const p = await loadPackage(id);
   if (!p) return NextResponse.json({ error: "Paket tidak ditemukan." }, { status: 404 });
+  // Tambah soal HANYA admin (2026-12-10): akun guru/sekolah baca saja.
+  if (me.role === "guru") {
+    return NextResponse.json(
+      { error: "Akun sekolah hanya dapat melihat soal, tidak dapat menambah soal." },
+      { status: 403 }
+    );
+  }
   if (!canEditPackage(me, p)) {
     return NextResponse.json(
       {
@@ -83,6 +108,7 @@ export async function POST(
     answer: Record<string, unknown> | null;
     image_url?: string | null;
     image_caption?: string | null;
+    explanation?: string;
   };
   if (typeof body.type === "string" && body.type) {
     const v = validateDraft({ ...body, weight });
@@ -115,21 +141,45 @@ export async function POST(
     `SELECT MAX(sort_order) AS m FROM questions WHERE package_id = $1`,
     [id]
   );
-  const r = await query<{ id: number }>(
-    `INSERT INTO questions (package_id, question_text, options, correct_index, weight, image_url, image_caption, sort_order, type, answer)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
-    [
-      id,
-      rowData.question_text,
-      JSON.stringify(rowData.options),
-      rowData.correct_index,
-      weight,
-      rowData.image_url ?? imageUrl,
-      rowData.image_caption ?? imageCaption,
-      (max.rows[0]?.m ?? 0) + 1,
-      rowData.type,
-      rowData.answer ? JSON.stringify(rowData.answer) : null,
-    ]
-  );
-  return NextResponse.json({ ok: true, id: r.rows[0].id });
+  const sortOrder = (max.rows[0]?.m ?? 0) + 1;
+  // Pembahasan ikut tersimpan; bila kolom belum ada, simpan tanpa kolom itu.
+  try {
+    const r = await query<{ id: number }>(
+      `INSERT INTO questions (package_id, question_text, options, correct_index, weight, image_url, image_caption, sort_order, type, answer, explanation)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
+      [
+        id,
+        rowData.question_text,
+        JSON.stringify(rowData.options),
+        rowData.correct_index,
+        weight,
+        rowData.image_url ?? imageUrl,
+        rowData.image_caption ?? imageCaption,
+        sortOrder,
+        rowData.type,
+        rowData.answer ? JSON.stringify(rowData.answer) : null,
+        rowData.explanation ?? "",
+      ]
+    );
+    return NextResponse.json({ ok: true, id: r.rows[0].id });
+  } catch (e) {
+    if (!(e instanceof Error) || !/explanation/.test(e.message)) throw e;
+    const r = await query<{ id: number }>(
+      `INSERT INTO questions (package_id, question_text, options, correct_index, weight, image_url, image_caption, sort_order, type, answer)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+      [
+        id,
+        rowData.question_text,
+        JSON.stringify(rowData.options),
+        rowData.correct_index,
+        weight,
+        rowData.image_url ?? imageUrl,
+        rowData.image_caption ?? imageCaption,
+        sortOrder,
+        rowData.type,
+        rowData.answer ? JSON.stringify(rowData.answer) : null,
+      ]
+    );
+    return NextResponse.json({ ok: true, id: r.rows[0].id });
+  }
 }

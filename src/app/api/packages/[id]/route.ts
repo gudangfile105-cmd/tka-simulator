@@ -55,6 +55,13 @@ export async function PUT(
   const { id } = await params;
   const p = await loadPackage(id);
   if (!p) return NextResponse.json({ error: "Paket tidak ditemukan." }, { status: 404 });
+  // Ubah paket HANYA admin (2026-12-10): akun guru/sekolah baca saja.
+  if (me.role === "guru") {
+    return NextResponse.json(
+      { error: "Akun sekolah hanya dapat melihat paket soal, tidak dapat mengubahnya." },
+      { status: 403 }
+    );
+  }
   if (!canEditPackage(me, p)) {
     return NextResponse.json(
       { error: "Paket ini bukan milik Anda dan tidak dapat diubah." },
@@ -83,6 +90,13 @@ export async function DELETE(
   const { id } = await params;
   const p = await loadPackage(id);
   if (!p) return NextResponse.json({ error: "Paket tidak ditemukan." }, { status: 404 });
+  // Hapus paket HANYA admin (2026-12-10): akun guru/sekolah baca saja.
+  if (me.role === "guru") {
+    return NextResponse.json(
+      { error: "Akun sekolah hanya dapat melihat paket soal, tidak dapat menghapusnya." },
+      { status: 403 }
+    );
+  }
   if (!canEditPackage(me, p)) {
     return NextResponse.json(
       { error: "Paket ini bukan milik Anda dan tidak dapat dihapus." },

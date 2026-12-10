@@ -13,7 +13,7 @@ export async function GET() {
   // Semua hitungan independen — jalankan serentak, bukan satu per satu.
   // Tiap query dari Vercel (US) ke Neon (Singapura) membayar ~200 md
   // round-trip; berurutan, 6 query = >1 detik hanya untuk jaringan.
-  const [students, pkgs, schedules, finished, recent, school] =
+  const [students, pkgs, schedules, finished, recent, school, appTitle] =
     await Promise.all([
       query<{ n: string }>(
         me.role === "admin"
@@ -77,6 +77,9 @@ export async function GET() {
       query<{ value: string }>(
         `SELECT value FROM settings WHERE key = 'school_name'`
       ),
+      query<{ value: string }>(
+        `SELECT value FROM settings WHERE key = 'app_title'`
+      ),
     ]);
   const packageCount = pkgs.rows.filter((p) => canSeePackage(me, p)).length;
 
@@ -90,5 +93,6 @@ export async function GET() {
     classes,
     role: me.role,
     schoolName: school.rows[0]?.value ?? "",
+    appTitle: appTitle.rows[0]?.value?.trim() || "TKA SIMULATOR",
   });
 }

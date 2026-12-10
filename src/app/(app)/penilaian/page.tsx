@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { api, formatDateTime, formatScore } from "@/lib/client";
+import { MathText } from "@/lib/math-text-view";
 
 interface ResultRow {
   id: number;
@@ -190,7 +191,7 @@ export default function PenilaianPage() {
                   {analysis.items.map((it, i) => (
                     <tr key={it.id}>
                       <td className="wrap">
-                        {i + 1}. {it.question_text}
+                        {i + 1}. <MathText text={it.question_text} />
                       </td>
                       <td>{keyText(it)}</td>
                       <td>{it.answered}</td>

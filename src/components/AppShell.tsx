@@ -7,11 +7,14 @@ import { api } from "@/lib/client";
 import type { SessionUser } from "@/lib/auth";
 import { displayRombel } from "@/lib/student-identity";
 
-const MENUS: { href: string; label: string; roles: string[] }[] = [
+const MENUS: { href: string; label: string; labelGuru?: string; roles: string[] }[] = [
   { href: "/dashboard", label: "Beranda & Ringkasan", roles: ["admin", "guru", "siswa"] },
   { href: "/sekolah", label: "1. Data Sekolah & Pengguna", roles: ["admin"] },
   { href: "/siswa", label: "2. Data Siswa & Kartu Ujian", roles: ["admin", "guru"] },
-  { href: "/bank-soal", label: "3. Bank Soal & Multimedia", roles: ["admin", "guru"] },
+  // Akun guru/sekolah (2026-12-10): menunya "Bank Soal, Kunci &
+  // Pembahasan" — hanya melihat paket admin (baca saja), tanpa generate.
+  // Admin tetap "Bank Soal & Multimedia" dengan semua fiturnya.
+  { href: "/bank-soal", label: "3. Bank Soal & Multimedia", labelGuru: "3. Bank Soal, Kunci & Pembahasan", roles: ["admin", "guru"] },
   { href: "/jadwal", label: "4. Jadwal, Sesi & Token", roles: ["admin", "guru"] },
   { href: "/monitoring", label: "5. Live Monitoring & Anti-Curang", roles: ["admin", "guru"] },
   { href: "/penilaian", label: "6. Penilaian, Analisis & Leger", roles: ["admin", "guru"] },
@@ -53,8 +56,29 @@ function cacheUser(u: SessionUser | null) {
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [loading, setLoading] = useState(true);
+  // Judul aplikasi — diambil dari server (diatur admin di Profil Sekolah),
+  // bukan hardcode. Diambil ulang tiap pindah halaman dan setiap kali
+  // admin menyimpan profil (event "app-title-changed"), jadi perubahan
+  // langsung tampil di semua pengguna tanpa reload penuh / redeploy.
+  const [appTitle, setAppTitle] = useState("TKA SIMULATOR");
   const pathname = usePathname();
   const router = useRouter();
+
+  useEffect(() => {
+    let alive = true;
+    const loadTitle = () =>
+      api<{ app_title: string }>("/api/public-settings")
+        .then((d) => {
+          if (alive && d.app_title?.trim()) setAppTitle(d.app_title.trim());
+        })
+        .catch(() => undefined);
+    loadTitle();
+    window.addEventListener("app-title-changed", loadTitle);
+    return () => {
+      alive = false;
+      window.removeEventListener("app-title-changed", loadTitle);
+    };
+  }, [pathname]);
 
   useEffect(() => {
     // Tampilkan shell langsung dari cache (kalau ada) supaya halaman
@@ -93,8 +117,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="layout">
       <aside className="sidebar">
-        <h1>TKA SIMULATOR</h1>
-        <div className="sub">TKA SIMULATOR</div>
+        <h1>{appTitle}</h1>
+        <div className="sub">{appTitle}</div>
         <nav>
           {menus.map((m) => (
             <Link
@@ -102,8 +126,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               href={m.href}
               className={`nav-link${pathname === m.href ? " active" : ""}`}
             >
-              {/* Akun guru melihat menu tanpa nomor urut ("2. Data Siswa…" → "Data Siswa…"). */}
-              {user.role === "guru" ? m.label.replace(/^\d+\.\s*/, "") : m.label}
+              {/* Akun guru melihat menu tanpa nomor urut ("2. Data Siswa…" → "Data Siswa…"),
+                  dan label khusus untuk Bank Soal. */}
+              {user.role === "guru"
+                ? (m.labelGuru ?? m.label).replace(/^\d+\.\s*/, "")
+                : m.label}
             </Link>
           ))}
         </nav>
