@@ -5,6 +5,7 @@ import { api } from "@/lib/client";
 import {
   DIFFICULTIES,
   QUESTION_TYPES,
+  categoryLabels,
   rowToDraft,
   typeLabel,
   validateDraft,
@@ -12,6 +13,19 @@ import {
   type DraftQuestion,
   type QuestionType,
 } from "@/lib/question-types";
+import {
+  BIN_COMPETENCIES,
+  CATEGORY_PAIRS,
+  MATH_ELEMENT_DEFAULT,
+  MATH_ELEMENTS,
+  MATH_LEVEL_DEFAULT,
+  MATH_LEVELS,
+  PRACTICE_SET_NOTE,
+  TKA_DURATION_MINUTES,
+  TKA_PRESET_COUNTS,
+  TKA_SUBJECTS,
+  type CategoryPair,
+} from "@/lib/tka-framework";
 
 interface PackageItem {
   id: number;
@@ -40,9 +54,8 @@ const EMPTY_OPTIONS = ["", "", "", ""];
 
 const COUNT_FIELDS: { key: QuestionType; label: string }[] = [
   { key: "pilihan_ganda", label: "Pilihan Ganda" },
-  { key: "pilihan_ganda_kompleks", label: "Pilihan Ganda Kompleks" },
-  { key: "benar_salah", label: "Benar / Salah" },
-  { key: "menjodohkan", label: "Menjodohkan" },
+  { key: "pilihan_ganda_kompleks", label: "Pilihan Ganda Kompleks (MCMA)" },
+  { key: "pgk_kategori", label: "PGK Kategori" },
 ];
 
 export default function BankSoalPage() {
@@ -62,9 +75,9 @@ export default function BankSoalPage() {
   const [qOptions, setQOptions] = useState<string[]>([...EMPTY_OPTIONS]);
   const [qCorrect, setQCorrect] = useState(0);
   const [qCorrectMulti, setQCorrectMulti] = useState<number[]>([]);
-  const [qCorrectValue, setQCorrectValue] = useState(true);
-  const [qRight, setQRight] = useState<string[]>(["", "", ""]);
-  const [qPairs, setQPairs] = useState<number[]>([0, 1, 2]);
+  // PGK Kategori: pasangan kategori + satu nilai per pernyataan.
+  const [qCategoryPair, setQCategoryPair] = useState<CategoryPair>("benar_salah");
+  const [qCorrectValues, setQCorrectValues] = useState<boolean[]>([true, true, true]);
   const [qImageCaption, setQImageCaption] = useState("");
   const [qWeight, setQWeight] = useState(1);
   const [qImage, setQImage] = useState("");
@@ -136,9 +149,8 @@ export default function BankSoalPage() {
     setQOptions([...EMPTY_OPTIONS]);
     setQCorrect(0);
     setQCorrectMulti([]);
-    setQCorrectValue(true);
-    setQRight(["", "", ""]);
-    setQPairs([0, 1, 2]);
+    setQCategoryPair("benar_salah");
+    setQCorrectValues([true, true, true]);
     setQImageCaption("");
     setQWeight(1);
     setQImage("");
@@ -148,6 +160,10 @@ export default function BankSoalPage() {
 
   function startEditQ(q: Question, num: number) {
     const d = rowToDraft(q);
+    if (!d) {
+      setErr("Soal lama ini bertipe menjodohkan — bukan bentuk soal resmi TKA 2026. Hapus soal ini, atau buat ulang sebagai PG / PGK MCMA / PGK Kategori.");
+      return;
+    }
     setEditQId(q.id);
     setEditQNum(num);
     setQType(d.type);
@@ -157,9 +173,10 @@ export default function BankSoalPage() {
     setQOptions(opts.slice(0, 6));
     setQCorrect(d.correct_index ?? 0);
     setQCorrectMulti(d.correct_indexes ?? []);
-    setQCorrectValue(d.correct_value ?? true);
-    setQRight(d.right_items ? [...d.right_items] : ["", "", ""]);
-    setQPairs(d.pairs ? [...d.pairs] : (d.right_items ?? []).map((_, i) => i));
+    setQCategoryPair(d.category_pair ?? "benar_salah");
+    setQCorrectValues(
+      d.correct_values ?? d.options.map(() => true)
+    );
     setQImageCaption(q.image_caption ?? "");
     setQWeight(Number(q.weight));
     setQImage(q.image_url ?? "");
@@ -187,25 +204,17 @@ export default function BankSoalPage() {
           correct_index: null,
           correct_indexes: qCorrectMulti,
         };
-      case "benar_salah":
+      case "pgk_kategori": {
+        const statements = qOptions.map((o) => o.trim()).filter((o) => o);
         return {
           ...base,
           type: qType,
-          options: ["Benar", "Salah"],
-          correct_index: qCorrectValue ? 0 : 1,
-          correct_value: qCorrectValue,
-        };
-      case "menjodohkan":
-        return {
-          ...base,
-          type: qType,
-          options: qOptions.map((o) => o.trim()).filter((o) => o),
+          options: statements,
           correct_index: null,
-          right_items: qRight.map((o) => o.trim()),
-          pairs: qPairs,
-          image_url: qImage || undefined,
-          image_caption: qImageCaption || undefined,
+          category_pair: qCategoryPair,
+          correct_values: statements.map((_, i) => qCorrectValues[i] ?? true),
         };
+      }
     }
   }
 
@@ -257,6 +266,7 @@ export default function BankSoalPage() {
 
   function keySummary(q: Question): string {
     const d = rowToDraft(q);
+    if (!d) return "Soal lama (menjodohkan) — bukan bentuk TKA, tidak dinilai.";
     switch (d.type) {
       case "pilihan_ganda":
         return `Kunci: ${String.fromCharCode(65 + (d.correct_index ?? 0))}`;
@@ -264,12 +274,11 @@ export default function BankSoalPage() {
         return `Kunci: ${(d.correct_indexes ?? [])
           .map((i) => String.fromCharCode(65 + i))
           .join(", ")}`;
-      case "benar_salah":
-        return `Kunci: ${d.correct_value ? "Benar" : "Salah"}`;
-      case "menjodohkan": {
-        const right = d.right_items ?? [];
-        const pairs = d.pairs ?? [];
-        return `Kunci: ${d.options.map((l, i) => `${l} - ${right[pairs[i]] ?? "-"}`).join("; ")}`;
+      case "pgk_kategori": {
+        const [first, second] = categoryLabels(d.category_pair);
+        return `Kunci (${first}/${second}): ${(d.correct_values ?? [])
+          .map((v, i) => `${i + 1}. ${v ? first : second}`)
+          .join("; ")}`;
       }
     }
   }
@@ -381,61 +390,73 @@ export default function BankSoalPage() {
         </>
       )}
 
-      {qType === "benar_salah" && (
-        <div className="form-row">
-          <label>Pernyataan ini bernilai</label>
-          <div className="btn-row">
-            <button
-              type="button"
-              className={`btn ${qCorrectValue ? "btn-primary" : ""}`}
-              onClick={() => setQCorrectValue(true)}
-            >
-              Benar
-            </button>
-            <button
-              type="button"
-              className={`btn ${!qCorrectValue ? "btn-primary" : ""}`}
-              onClick={() => setQCorrectValue(false)}
-            >
-              Salah
-            </button>
-          </div>
-        </div>
-      )}
-
-      {qType === "menjodohkan" && (
+      {qType === "pgk_kategori" && (
         <>
-          <p className="hint">Kolom kiri: pernyataan (3-5). Kolom kanan: jawaban pasangannya. Pilih pasangan yang benar untuk tiap pernyataan.</p>
-          {qOptions.slice(0, 5).map((o, idx) => (
-            <div key={idx} className="form-row">
-              <label>Pernyataan {idx + 1} (kiri)</label>
-              <input className="input" value={o} onChange={(e) => { const next = [...qOptions]; next[idx] = e.target.value; setQOptions(next); }} />
-            </div>
-          ))}
-          {qRight.map((o, idx) => (
-            <div key={idx} className="form-row">
-              <label>Jawaban {String.fromCharCode(65 + idx)} (kanan)</label>
-              <input className="input" value={o} onChange={(e) => { const next = [...qRight]; next[idx] = e.target.value; setQRight(next); }} />
-            </div>
-          ))}
+          <p className="hint">
+            PGK Kategori (bentuk resmi TKA): tulis 2-5 pernyataan, lalu nilai
+            tiap pernyataan dengan pasangan kategori yang dipilih. Setiap
+            pernyataan dinilai sendiri saat ujian.
+          </p>
           <div className="form-row">
-            <label>Jumlah pasangan</label>
-            <div className="btn-row">
-              {[3, 4, 5].map((n) => (
-                <button type="button" key={n} className={`btn ${qRight.length === n ? "btn-primary" : ""}`} onClick={() => { const r = [...qRight]; while (r.length < n) r.push(""); setQRight(r.slice(0, n)); const pr = [...qPairs]; while (pr.length < n) pr.push(pr.length); setQPairs(pr.slice(0, n)); const o = [...qOptions]; while (o.length < n) o.push(""); setQOptions(o); }}>
-                  {n} pasangan
-                </button>
+            <label>Pasangan Kategori</label>
+            <select
+              className="input"
+              value={qCategoryPair}
+              onChange={(e) => setQCategoryPair(e.target.value as CategoryPair)}
+            >
+              {(Object.keys(CATEGORY_PAIRS) as CategoryPair[]).map((p) => (
+                <option key={p} value={p}>
+                  {CATEGORY_PAIRS[p][0]} / {CATEGORY_PAIRS[p][1]}
+                </option>
               ))}
-            </div>
+            </select>
           </div>
-          {qOptions.slice(0, qRight.length).map((_, idx) => (
-            <div key={idx} className="form-row">
-              <label>Pasangan untuk pernyataan {idx + 1}</label>
-              <select className="input" value={qPairs[idx] ?? 0} onChange={(e) => { const next = [...qPairs]; next[idx] = Number(e.target.value); setQPairs(next); }}>
-                {qRight.map((r, ri) => (<option key={ri} value={ri}>{String.fromCharCode(65 + ri)}. {r || "(kosong)"}</option>))}
-              </select>
-            </div>
-          ))}
+          {qOptions.slice(0, 5).map((o, idx) => {
+            const [first, second] = categoryLabels(qCategoryPair);
+            const val = qCorrectValues[idx] ?? true;
+            return (
+              <div key={idx} className="form-row">
+                <label>Pernyataan {idx + 1}</label>
+                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                  <input
+                    className="input"
+                    value={o}
+                    onChange={(e) => {
+                      const next = [...qOptions];
+                      next[idx] = e.target.value;
+                      setQOptions(next);
+                    }}
+                    placeholder={idx < 2 ? "Wajib diisi" : "Opsional — kosongkan bila tidak dipakai"}
+                  />
+                  <div className="btn-row" style={{ flexShrink: 0 }}>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${val ? "btn-primary" : ""}`}
+                      onClick={() => {
+                        const next = [...qCorrectValues];
+                        next[idx] = true;
+                        setQCorrectValues(next);
+                      }}
+                    >
+                      {first}
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${!val ? "btn-primary" : ""}`}
+                      onClick={() => {
+                        const next = [...qCorrectValues];
+                        next[idx] = false;
+                        setQCorrectValues(next);
+                      }}
+                    >
+                      {second}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+          <p className="hint">Isi minimal 2 pernyataan; yang kosong diabaikan.</p>
         </>
       )}
 
@@ -626,6 +647,42 @@ export default function BankSoalPage() {
           {questions.map((q, i) => {
             const d = rowToDraft(q);
             const beingEdited = editQId === q.id;
+            if (!d) {
+              // Soal lama menjodohkan — bukan bentuk TKA: tampilkan
+              // pemberitahuan saja, jangan ditampilkan sebagai soal.
+              return (
+                <div
+                  key={q.id}
+                  style={{
+                    border: "1px dashed var(--border)",
+                    borderRadius: 8,
+                    padding: 12,
+                    marginBottom: 10,
+                  }}
+                >
+                  <strong>
+                    {i + 1}. {q.question_text}
+                  </strong>{" "}
+                  <span className="badge badge-gray">Menjodohkan (lama)</span>
+                  <p className="hint" style={{ margin: "4px 0" }}>
+                    Soal lama ini bertipe menjodohkan — bukan bentuk soal
+                    resmi TKA 2026, jadi tidak ditampilkan di ujian dan
+                    tidak dinilai. Hapus soal ini atau buat ulang sebagai PG
+                    / PGK MCMA / PGK Kategori.
+                  </p>
+                  {selected.editable && (
+                    <div className="btn-row">
+                      <button
+                        className="btn btn-sm btn-danger"
+                        onClick={() => deleteQuestion(q.id)}
+                      >
+                        Hapus
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            }
             return (
               <div
                 key={q.id}
@@ -659,13 +716,26 @@ export default function BankSoalPage() {
                     {q.image_caption && <div className="hint">{q.image_caption}</div>}
                   </div>
                 )}
-                {d.type === "menjodohkan" && (
-                  <div className="mt" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                    <div><strong>Pernyataan</strong><ol style={{ margin: "4px 0" }}>{d.options.map((o, i) => (<li key={i}>{o}</li>))}</ol></div>
-                    <div><strong>Pasangan</strong><ol type="A" style={{ margin: "4px 0" }}>{(d.right_items ?? []).map((o, i) => (<li key={i}>{o}</li>))}</ol></div>
+                {d.type === "pgk_kategori" && (
+                  <div className="mt">
+                    <strong>Pernyataan</strong>
+                    <ol style={{ margin: "4px 0" }}>
+                      {d.options.map((o, i) => {
+                        const [first, second] = categoryLabels(d.category_pair);
+                        const v = (d.correct_values ?? [])[i];
+                        return (
+                          <li key={i}>
+                            {o} —{" "}
+                            <strong style={{ color: "var(--success)" }}>
+                              {v ? first : second}
+                            </strong>
+                          </li>
+                        );
+                      })}
+                    </ol>
                   </div>
                 )}
-                {d.options.length > 0 && (
+                {d.type !== "pgk_kategori" && d.options.length > 0 && (
                   <ol type="A" style={{ margin: "8px 0" }}>
                     {d.options.map((o, idx) => {
                       const isKey =
@@ -741,7 +811,8 @@ function AiGeneratorPanel({
 }) {
   const [configured, setConfigured] = useState<boolean | null>(null);
   const [rombelOptions, setRombelOptions] = useState<string[]>([]);
-  const [subject, setSubject] = useState("");
+  // TKA 2026 SD: hanya Bahasa Indonesia dan Matematika.
+  const [subject, setSubject] = useState<string>("Bahasa Indonesia");
   const [rombel, setRombel] = useState("");
   const [material, setMaterial] = useState("");
   const [materialImages, setMaterialImages] = useState<{ name: string; dataUrl: string }[]>([]);
@@ -752,9 +823,16 @@ function AiGeneratorPanel({
   const [counts, setCounts] = useState<Record<QuestionType, number>>({
     pilihan_ganda: 5,
     pilihan_ganda_kompleks: 0,
-    benar_salah: 0,
-    menjodohkan: 0,
+    pgk_kategori: 0,
   });
+  // Pilihan kerangka TKA — BIN: kompetensi; Matematika: unsur + level.
+  const [binCompetency, setBinCompetency] = useState("");
+  const [binSubCompetency, setBinSubCompetency] = useState("");
+  const [mathElement, setMathElement] = useState("");
+  const [mathLevel, setMathLevel] = useState("");
+  const isBinSubject = subject === "Bahasa Indonesia";
+  const selectedBinComp = BIN_COMPETENCIES.find((c) => c.value === binCompetency);
+  const selectedMathElement = MATH_ELEMENTS.find((e) => e.value === mathElement);
   const total = COUNT_FIELDS.reduce((s, f) => s + (counts[f.key] || 0), 0);
   const [drafts, setDrafts] = useState<DraftQuestion[] | null>(null);
   const [rejected, setRejected] = useState(0);
@@ -808,6 +886,19 @@ function AiGeneratorPanel({
     }
   }
 
+  /** Preset "Paket TKA 30 soal": total 30 soal (75 menit) dengan komposisi
+   * acuan dari latihan resmi Pusmendik — BUKAN proporsi resmi BSKAP. */
+  function applyTkaPreset() {
+    const preset =
+      TKA_PRESET_COUNTS[subject as keyof typeof TKA_PRESET_COUNTS];
+    if (!preset) return;
+    setCounts({ ...preset });
+    setNewTitle(`TKA 2026 — ${subject} (30 soal)`);
+    setMsg(
+      `Preset TKA diterapkan: ${preset.pilihan_ganda} PG + ${preset.pilihan_ganda_kompleks} PGK MCMA + ${preset.pgk_kategori} PGK Kategori = 30 soal, durasi 75 menit. Komposisi ini acuan dari latihan resmi Pusmendik, bukan proporsi resmi BSKAP. Atur durasi 75 menit di menu Jadwal saat membuat jadwal.`
+    );
+  }
+
   async function generate() {
     setErr("");
     setMsg("");
@@ -827,6 +918,16 @@ function AiGeneratorPanel({
           counts,
           difficulty,
           imageCount: materialImages.length,
+          // Kerangka TKA 2026: BIN = kompetensi; Matematika = unsur + level.
+          tka: isBinSubject
+            ? {
+                competency: binCompetency || undefined,
+                subCompetency: binSubCompetency || undefined,
+              }
+            : {
+                element: mathElement || undefined,
+                cognitiveLevel: mathLevel || undefined,
+              },
         }),
       });
       // Gambar dari bahan: bila ada draf yang menyebut "gambar" di teks
@@ -896,7 +997,12 @@ function AiGeneratorPanel({
 
   return (
     <div className="card">
-      <h3>✨ Buat Soal dengan AI</h3>
+      <h3>✨ Buat Soal dengan AI — TKA 2026 (Perkaban BSKAP 047/H/AN/2025)</h3>
+      <p className="hint">
+        Generate mengikuti kerangka resmi TKA 2026 jenjang SD: hanya
+        Bahasa Indonesia (membaca) dan Matematika, Kelas VI, dengan 3
+        bentuk soal resmi — Pilihan Ganda, PGK MCMA, dan PGK Kategori.
+      </p>
       {configured === false && (
         <p className="error">
           Kunci API Gemini belum diatur, jadi tombol buat soal belum aktif.
@@ -907,13 +1013,24 @@ function AiGeneratorPanel({
       )}
       <div className="form-inline">
         <div className="form-row">
-          <label>Mata Pelajaran</label>
-          <input
+          <label>Mata Pelajaran (TKA SD)</label>
+          <select
             className="input"
             value={subject}
-            onChange={(e) => setSubject(e.target.value)}
-            placeholder="cth. Matematika"
-          />
+            onChange={(e) => {
+              setSubject(e.target.value);
+              setBinCompetency("");
+              setBinSubCompetency("");
+              setMathElement("");
+              setMathLevel("");
+            }}
+          >
+            {TKA_SUBJECTS.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
         </div>
         <div className="form-row">
           <label>Kelas</label>
@@ -949,6 +1066,93 @@ function AiGeneratorPanel({
           placeholder="cth. Pecahan sederhana: mengenal 1/2, 1/3, 1/4 dan pecahan senilai."
         />
       </div>
+      {isBinSubject ? (
+        <div className="form-inline">
+          <div className="form-row">
+            <label>Kompetensi Membaca (Perkaban 047)</label>
+            <select
+              className="input"
+              value={binCompetency}
+              onChange={(e) => {
+                setBinCompetency(e.target.value);
+                setBinSubCompetency("");
+              }}
+            >
+              <option value="">Semua kompetensi</option>
+              {BIN_COMPETENCIES.map((c) => (
+                <option key={c.value} value={c.value}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+            {selectedBinComp && (
+              <p className="hint">{selectedBinComp.description}</p>
+            )}
+          </div>
+          {selectedBinComp && (
+            <div className="form-row">
+              <label>Sub-Kompetensi</label>
+              <select
+                className="input"
+                value={binSubCompetency}
+                onChange={(e) => setBinSubCompetency(e.target.value)}
+              >
+                <option value="">Semua sub-kompetensi</option>
+                {selectedBinComp.sub.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="form-inline">
+          <div className="form-row">
+            <label>Unsur Materi Matematika (Perkaban 047)</label>
+            <select
+              className="input"
+              value={mathElement}
+              onChange={(e) => setMathElement(e.target.value)}
+            >
+              <option value="">Semua unsur</option>
+              {MATH_ELEMENTS.map((el) => (
+                <option key={el.value} value={el.value}>
+                  {el.label}
+                </option>
+              ))}
+            </select>
+            {selectedMathElement && (
+              <p className="hint">{selectedMathElement.topics}</p>
+            )}
+            <p className="hint">
+              Yang TIDAK diujikan di SD: aljabar, peluang, lingkaran,
+              tabung/kerucut, diagram lingkaran/garis, mean/median/modus.
+            </p>
+          </div>
+          <div className="form-row">
+            <label>Level Kognitif</label>
+            <select
+              className="input"
+              value={mathLevel}
+              onChange={(e) => setMathLevel(e.target.value)}
+            >
+              <option value="">Semua level</option>
+              {MATH_LEVELS.map((l) => (
+                <option key={l.value} value={l.value}>
+                  {l.label}
+                </option>
+              ))}
+            </select>
+            <p className="hint">
+              Acuan desain (bukan resmi BSKAP): {MATH_LEVEL_DEFAULT}
+              <br />
+              {MATH_ELEMENT_DEFAULT}
+            </p>
+          </div>
+        </div>
+      )}
       <div className="form-row">
         <label>Unggah Bahan Soal (PDF / Word .docx, maks. 10 MB)</label>
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
@@ -1028,8 +1232,21 @@ function AiGeneratorPanel({
             </label>
           ))}
         </div>
+        <p className="hint">
+          {PRACTICE_SET_NOTE} Durasi ujian TKA: {TKA_DURATION_MINUTES} menit
+          per mapel.
+        </p>
       </div>
       <div className="btn-row">
+        <button
+          className="btn"
+          type="button"
+          disabled={busy || configured !== true}
+          onClick={applyTkaPreset}
+          title="Atur jumlah soal menjadi 30 soal (acuan latihan resmi Pusmendik) dan durasi 75 menit"
+        >
+          📋 Paket TKA 30 Soal (75 menit)
+        </button>
         <button
           className="btn btn-primary"
           type="button"
@@ -1220,22 +1437,70 @@ function DraftEditor({
           <p className="hint">Klik huruf untuk mengubah kunci jawaban.</p>
         </div>
       )}
-      {draft.type === "benar_salah" && (
-        <div className="btn-row mt">
-          <button
-            type="button"
-            className={`btn ${draft.correct_value ? "btn-primary" : ""}`}
-            onClick={() => onChange({ ...draft, correct_value: true, correct_index: 0 })}
-          >
-            Kunci: Benar
-          </button>
-          <button
-            type="button"
-            className={`btn ${draft.correct_value === false ? "btn-primary" : ""}`}
-            onClick={() => onChange({ ...draft, correct_value: false, correct_index: 1 })}
-          >
-            Kunci: Salah
-          </button>
+      {draft.type === "pgk_kategori" && (
+        <div className="mt">
+          <div className="form-row">
+            <label>Pasangan Kategori</label>
+            <select
+              className="input"
+              value={draft.category_pair ?? "benar_salah"}
+              onChange={(e) =>
+                onChange({ ...draft, category_pair: e.target.value as CategoryPair })
+              }
+            >
+              {(Object.keys(CATEGORY_PAIRS) as CategoryPair[]).map((p) => (
+                <option key={p} value={p}>
+                  {CATEGORY_PAIRS[p][0]} / {CATEGORY_PAIRS[p][1]}
+                </option>
+              ))}
+            </select>
+          </div>
+          {draft.options.map((stmt, si) => {
+            const [first, second] = categoryLabels(draft.category_pair);
+            const val = (draft.correct_values ?? [])[si] ?? true;
+            return (
+              <div key={si} style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 6 }}>
+                <span style={{ width: 24 }}>{si + 1}.</span>
+                <input
+                  className="input"
+                  value={stmt}
+                  onChange={(e) => {
+                    const next = [...draft.options];
+                    next[si] = e.target.value;
+                    onChange({ ...draft, options: next });
+                  }}
+                />
+                <div className="btn-row" style={{ flexShrink: 0 }}>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${val ? "btn-primary" : ""}`}
+                    onClick={() => {
+                      const next = [...(draft.correct_values ?? [])];
+                      next[si] = true;
+                      onChange({ ...draft, correct_values: next });
+                    }}
+                  >
+                    {first}
+                  </button>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${!val ? "btn-primary" : ""}`}
+                    onClick={() => {
+                      const next = [...(draft.correct_values ?? [])];
+                      next[si] = false;
+                      onChange({ ...draft, correct_values: next });
+                    }}
+                  >
+                    {second}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+          <p className="hint">
+            Tiap pernyataan dinilai sendiri (kredit sebagian). Klik label
+            untuk mengubah kunci pernyataan itu.
+          </p>
         </div>
       )}
       <div className="form-row mt">
@@ -1264,26 +1529,6 @@ function DraftEditor({
           <input className="input" value={draft.image_caption ?? ""} onChange={(e) => onChange({ ...draft, image_caption: e.target.value || undefined })} placeholder="cth. Gambar 1: Segitiga ABC" />
         </div>
       </div>
-      {draft.type === "menjodohkan" && (
-        <div className="mt">
-          <p className="hint">Kiri: pernyataan. Kanan: jawaban pasangan. Pilih pasangan yang benar untuk tiap pernyataan.</p>
-          {draft.options.map((opt, oi) => (
-            <div key={oi} style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 6 }}>
-              <span style={{ width: 24 }}>{oi + 1}.</span>
-              <input className="input" value={opt} onChange={(e) => { const next = [...draft.options]; next[oi] = e.target.value; onChange({ ...draft, options: next }); }} />
-              <select className="input" style={{ width: 180 }} value={(draft.pairs ?? [])[oi] ?? 0} onChange={(e) => { const next = [...(draft.pairs ?? [])]; next[oi] = Number(e.target.value); onChange({ ...draft, pairs: next }); }}>
-                {(draft.right_items ?? []).map((r, ri) => (<option key={ri} value={ri}>{String.fromCharCode(65 + ri)}. {r}</option>))}
-              </select>
-            </div>
-          ))}
-          {(draft.right_items ?? []).map((r, ri) => (
-            <div key={ri} style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 6 }}>
-              <span style={{ width: 24 }}>{String.fromCharCode(65 + ri)}.</span>
-              <input className="input" value={r} onChange={(e) => { const next = [...(draft.right_items ?? [])]; next[ri] = e.target.value; onChange({ ...draft, right_items: next }); }} />
-            </div>
-          ))}
-        </div>
-      )}
     </div>
   );
 }

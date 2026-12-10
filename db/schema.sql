@@ -87,10 +87,24 @@ CREATE TABLE IF NOT EXISTS questions (
   sort_order    INT NOT NULL DEFAULT 0
 );
 
--- Jenis soal + jawaban khusus per jenis (untuk soal hasil generate AI).
--- type: pilihan_ganda | pilihan_ganda_kompleks | benar_salah | menjodohkan.
--- answer (JSONB): kompleks {correct_indexes}, benar_salah {value},
--- menjodohkan {right_items, pairs}. image_url: URL http(s) atau data:image (maks 600rb karakter).
+-- Jenis soal + jawaban khusus per jenis (TKA 2026, Perkaban BSKAP 047/H/AN/2025).
+-- type: pilihan_ganda | pilihan_ganda_kompleks | pgk_kategori.
+-- answer (JSONB): kompleks {correct_indexes}, pgk_kategori {category_pair, correct_values}.
+-- image_url: URL http(s) atau data:image (maks 600rb karakter).
+-- KOMPATIBILITAS: baris lama bertipe "benar_salah" diperlakukan sebagai
+-- pgk_kategori (pasangan Benar/Salah) oleh aplikasi; baris lama
+-- "menjodohkan" TIDAK dikirim ke ujian dan TIDAK dinilai (diabaikan di
+-- computeScore). Bila ingin membersihkannya dari database, jalankan
+-- perintah di bawah ini (opsional — aplikasi sudah menanganinya tanpa
+-- migrasi; baris benar_salah lama diubah menjadi pgk_kategori satu
+-- pernyataan, soal menjodohkan lama dihapus):
+--   DELETE FROM questions WHERE type = 'menjodohkan';
+--   UPDATE questions SET type = 'pgk_kategori',
+--     options = jsonb_build_array(question_text),
+--     answer = jsonb_build_object('category_pair', 'benar_salah',
+--       'correct_values', jsonb_build_array(
+--         COALESCE((answer ->> 'value') = 'true', correct_index = 0)))
+--     WHERE type = 'benar_salah';
 ALTER TABLE questions ADD COLUMN IF NOT EXISTS type TEXT NOT NULL DEFAULT 'pilihan_ganda';
 ALTER TABLE questions ADD COLUMN IF NOT EXISTS answer JSONB;
 

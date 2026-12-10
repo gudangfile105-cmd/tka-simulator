@@ -1,18 +1,31 @@
 /**
- * Jenis soal TKA SIMULATOR v2 — tepat 4 jenis, tanpa isian/uraian.
+ * Jenis soal TKA SIMULATOR v2 — PERSIS 3 bentuk resmi TKA 2026
+ * (Perkaban BSKAP No. 047/H/AN/2025): pilihan ganda sederhana,
+ * pilihan ganda kompleks (MCMA), dan PGK Kategori.
+ *
+ * Menjodohkan DIBUANG (bukan bentuk resmi TKA). Baris lama bertipe
+ * "menjodohkan" di database TIDAK membuat aplikasi rusak: validateDraft
+ * menolaknya untuk soal baru, rowToDraft mengembalikan null (UI
+ * menampilkan pemberitahuan), dan computeScore mengabaikannya.
+ * Baris lama "benar_salah" dinormalisasi menjadi pgk_kategori dengan
+ * pasangan Benar/Salah.
  * Modul murni (tanpa dependensi) supaya bisa diuji tanpa database.
  */
+import {
+  CATEGORY_PAIRS,
+  isCategoryPair,
+  type CategoryPair,
+} from "./tka-framework";
+
 export type QuestionType =
   | "pilihan_ganda"
   | "pilihan_ganda_kompleks"
-  | "benar_salah"
-  | "menjodohkan";
+  | "pgk_kategori";
 
 export const QUESTION_TYPES: { value: QuestionType; label: string }[] = [
   { value: "pilihan_ganda", label: "Pilihan Ganda" },
-  { value: "pilihan_ganda_kompleks", label: "Pilihan Ganda Kompleks" },
-  { value: "benar_salah", label: "Benar / Salah" },
-  { value: "menjodohkan", label: "Menjodohkan" },
+  { value: "pilihan_ganda_kompleks", label: "Pilihan Ganda Kompleks (MCMA)" },
+  { value: "pgk_kategori", label: "PGK Kategori" },
 ];
 
 export const MAX_GENERATE_TOTAL = 40;
@@ -23,6 +36,8 @@ export function isDifficulty(v: unknown): v is Difficulty {
   return typeof v === "string" && (DIFFICULTIES as readonly string[]).includes(v);
 }
 export function typeLabel(t: string): string {
+  if (t === "benar_salah") return "PGK Kategori (Benar / Salah)";
+  if (t === "menjodohkan") return "Menjodohkan (lama, bukan bentuk TKA)";
   return QUESTION_TYPES.find((x) => x.value === t)?.label ?? t;
 }
 export function isQuestionType(v: unknown): v is QuestionType {
@@ -59,11 +74,10 @@ export interface DraftQuestion {
   options: string[];
   correct_index: number | null;
   correct_indexes?: number[];
-  correct_value?: boolean;
-  /** Menjodohkan: kolom kanan (ditampilkan diacak di ujian, dipasangkan via indeks asli). */
-  right_items?: string[];
-  /** Menjodohkan: pairs[i] = indeks kolom kanan yang cocok dengan kolom kiri i. */
-  pairs?: number[];
+  /** PGK Kategori: pasangan kategori yang dipakai soal ini. */
+  category_pair?: CategoryPair;
+  /** PGK Kategori: correct_values[i] = apakah pernyataan options[i] bernilai label pertama (mis. Benar). */
+  correct_values?: boolean[];
   weight: number;
   image_url?: string;
   image_caption?: string;
@@ -88,6 +102,15 @@ function asStringArray(v: unknown): string[] | null {
   }
   return out;
 }
+function asBooleanArray(v: unknown): boolean[] | null {
+  if (!Array.isArray(v)) return null;
+  const out: boolean[] = [];
+  for (const o of v) {
+    if (typeof o !== "boolean") return null;
+    out.push(o);
+  }
+  return out;
+}
 function imageFields(d: Record<string, unknown>): { image_url?: string; image_caption?: string } | { error: string } {
   const out: { image_url?: string; image_caption?: string } = {};
   const raw = d.image_url ?? d.image;
@@ -103,13 +126,75 @@ function imageFields(d: Record<string, unknown>): { image_url?: string; image_ca
   return out;
 }
 
+/**
+ * Normalisasi PGK Kategori dari input mentah (AI baru maupun bentuk
+ * lama "benar_salah"). Mengembalikan draf, atau pesan error.
+ * - options: 2-5 pernyataan yang masing-masing harus dinilai.
+ * - correct_values: satu boolean per pernyataan.
+ * - category_pair: salah satu dari 4 pasangan resmi (bawaan Benar/Salah).
+ */
+function normalizeKategori(
+  d: Record<string, unknown>,
+  text: string,
+  weight: number,
+  img: { image_url?: string; image_caption?: string }
+): ValidateResult {
+  const pair: CategoryPair = isCategoryPair(d.category_pair)
+    ? d.category_pair
+    : "benar_salah";
+  // Bentuk lama "benar_salah": satu pernyataan (teks soal) + correct_value.
+  let statements = asStringArray(d.options);
+  let values = asBooleanArray(d.correct_values);
+  if (d.type === "benar_salah") {
+    if (!statements || statements.length === 0) {
+      if (typeof d.correct_value !== "boolean") {
+        return { ok: false, error: "Pernyataan benar/salah wajib memiliki nilai benar atau salah." };
+      }
+      statements = [text];
+      values = [d.correct_value];
+    } else if (values === null) {
+      if (typeof d.correct_value === "boolean") values = statements.map(() => d.correct_value as boolean);
+    }
+  }
+  if (!statements || statements.length < 2 || statements.length > 5) {
+    // Pengecualian: bentuk lama "benar_salah" memang hanya 1 pernyataan.
+    if (!(d.type === "benar_salah" && statements && statements.length === 1)) {
+      return { ok: false, error: "PGK Kategori wajib memiliki 2-5 pernyataan yang masing-masing dinilai." };
+    }
+  }
+  if (!values || values.length !== statements.length) {
+    return { ok: false, error: "PGK Kategori wajib memiliki satu nilai (benar/salah) untuk tiap pernyataan." };
+  }
+  return {
+    ok: true,
+    draft: {
+      type: "pgk_kategori",
+      question_text: text,
+      options: statements,
+      correct_index: null,
+      category_pair: pair,
+      correct_values: values,
+      weight,
+      ...img,
+    },
+  };
+}
+
 export function validateDraft(input: unknown): ValidateResult {
   if (!input || typeof input !== "object" || Array.isArray(input)) {
     return { ok: false, error: "Draf soal harus berupa objek." };
   }
   const d = input as Record<string, unknown>;
-  if (!isQuestionType(d.type)) return { ok: false, error: "Jenis soal tidak dikenal." };
-  const type = d.type as QuestionType;
+  if (d.type === "menjodohkan") {
+    return {
+      ok: false,
+      error: "Menjodohkan bukan bentuk soal resmi TKA 2026 (Perkaban BSKAP No. 047/H/AN/2025) dan tidak dapat dibuat.",
+    };
+  }
+  // Kompatibilitas mundur: bentuk lama "benar_salah" diterima dan
+  // dinormalisasi menjadi PGK Kategori (pasangan Benar/Salah).
+  const type = d.type === "benar_salah" ? "pgk_kategori" : d.type;
+  if (!isQuestionType(type)) return { ok: false, error: "Jenis soal tidak dikenal." };
   const text = asNonEmptyString(d.question_text);
   if (!text) return { ok: false, error: "Teks soal wajib diisi." };
   if (text.length > 2000) return { ok: false, error: "Teks soal terlalu panjang (maks. 2000 karakter)." };
@@ -135,21 +220,8 @@ export function validateDraft(input: unknown): ValidateResult {
     }
     return { ok: true, draft: { type, question_text: text, options, correct_index: null, correct_indexes: uniq.sort((a, b) => a - b), weight, ...img } };
   }
-  if (type === "benar_salah") {
-    if (typeof d.correct_value !== "boolean") return { ok: false, error: "Pernyataan benar/salah wajib memiliki nilai benar atau salah." };
-    return { ok: true, draft: { type, question_text: text, options: ["Benar", "Salah"], correct_index: d.correct_value ? 0 : 1, correct_value: d.correct_value, weight, ...img } };
-  }
-  // menjodohkan
-  const left = asStringArray(d.options);
-  const right = asStringArray(d.right_items ?? (d as Record<string, unknown>).rightOptions);
-  if (!left || left.length < 3 || left.length > 5) return { ok: false, error: "Menjodohkan wajib memiliki 3-5 pernyataan di kolom kiri." };
-  if (!right || right.length !== left.length) return { ok: false, error: "Menjodohkan wajib memiliki jumlah pasangan di kolom kanan sama dengan kolom kiri." };
-  const pairsRaw = Array.isArray(d.pairs) ? d.pairs.map((x) => Number(x)) : [];
-  const sorted = [...pairsRaw].sort((a, b) => a - b);
-  if (pairsRaw.length !== left.length || sorted.some((x, i) => x !== i)) {
-    return { ok: false, error: "Menjodohkan wajib memiliki pasangan yang lengkap: tiap pernyataan kiri dipasangkan tepat satu jawaban kanan." };
-  }
-  return { ok: true, draft: { type, question_text: text, options: left, correct_index: null, right_items: right, pairs: pairsRaw, weight, ...img } };
+  // pgk_kategori (termasuk normalisasi dari benar_salah lama)
+  return normalizeKategori(d, text, weight, img);
 }
 
 export interface QuestionRowData {
@@ -168,13 +240,26 @@ export function draftToRow(draft: DraftQuestion): QuestionRowData {
       return { type: draft.type, question_text: draft.question_text, options: draft.options, correct_index: draft.correct_index ?? 0, answer: null, image_url: draft.image_url ?? null, image_caption: draft.image_caption ?? null };
     case "pilihan_ganda_kompleks":
       return { type: draft.type, question_text: draft.question_text, options: draft.options, correct_index: draft.correct_indexes?.[0] ?? 0, answer: { correct_indexes: draft.correct_indexes ?? [] }, image_url: draft.image_url ?? null, image_caption: draft.image_caption ?? null };
-    case "benar_salah":
-      return { type: draft.type, question_text: draft.question_text, options: ["Benar", "Salah"], correct_index: draft.correct_value ? 0 : 1, answer: { value: draft.correct_value ?? false }, image_url: draft.image_url ?? null, image_caption: draft.image_caption ?? null };
-    case "menjodohkan":
-      return { type: draft.type, question_text: draft.question_text, options: draft.right_items ? draft.options : draft.options, correct_index: 0, answer: { right_items: draft.right_items ?? [], pairs: draft.pairs ?? [] }, image_url: draft.image_url ?? null, image_caption: draft.image_caption ?? null };
+    case "pgk_kategori":
+      return {
+        type: draft.type,
+        question_text: draft.question_text,
+        options: draft.options,
+        correct_index: 0,
+        answer: { category_pair: draft.category_pair ?? "benar_salah", correct_values: draft.correct_values ?? [] },
+        image_url: draft.image_url ?? null,
+        image_caption: draft.image_caption ?? null,
+      };
   }
 }
 
+/**
+ * Baris DB -> draf untuk ditampilkan/diubah.
+ * - "benar_salah" lama -> PGK Kategori (pasangan Benar/Salah).
+ * - "menjodohkan" lama -> null: soal lama itu tidak ditampilkan di ujian
+ *   dan tidak dinilai; UI menampilkannya sebagai pemberitahuan dengan
+ *   tombol Hapus/Ubah jenis, bukan sebagai soal yang bisa dikerjakan.
+ */
 export function rowToDraft(row: {
   type?: string | null;
   question_text: string;
@@ -184,8 +269,10 @@ export function rowToDraft(row: {
   weight?: number | string;
   image_url?: string | null;
   image_caption?: string | null;
-}): DraftQuestion {
-  const type: QuestionType = isQuestionType(row.type) ? row.type : "pilihan_ganda";
+}): DraftQuestion | null {
+  if (row.type === "menjodohkan") return null;
+  const rawType = row.type === "benar_salah" ? "pgk_kategori" : row.type;
+  const type: QuestionType = isQuestionType(rawType) ? rawType : "pilihan_ganda";
   const options = Array.isArray(row.options) ? row.options : [];
   const answer = row.answer ?? {};
   const weight = Number(row.weight) || 1;
@@ -200,12 +287,26 @@ export function rowToDraft(row: {
       const cis = Array.isArray(answer.correct_indexes) ? (answer.correct_indexes as unknown[]).map((x) => Number(x)).filter((x) => Number.isInteger(x)) : [row.correct_index ?? 0];
       return { ...base, type, correct_index: null, correct_indexes: cis };
     }
-    case "benar_salah":
-      return { ...base, type, correct_index: row.correct_index ?? 0, correct_value: typeof answer.value === "boolean" ? answer.value : (row.correct_index ?? 0) === 0 };
-    case "menjodohkan": {
-      const right = Array.isArray(answer.right_items) ? (answer.right_items as unknown[]).map((a) => String(a)) : [];
-      const pairs = Array.isArray(answer.pairs) ? (answer.pairs as unknown[]).map((x) => Number(x)) : right.map((_, i) => i);
-      return { ...base, type, correct_index: null, right_items: right, pairs };
+    case "pgk_kategori": {
+      // Baris lama benar_salah: options = ["Benar","Salah"], kunci di
+      // correct_index / answer.value; pernyataannya adalah teks soal.
+      if (row.type === "benar_salah") {
+        const value =
+          typeof answer.value === "boolean" ? answer.value : (row.correct_index ?? 0) === 0;
+        return {
+          ...base,
+          type,
+          options: [row.question_text],
+          correct_index: null,
+          category_pair: "benar_salah",
+          correct_values: [value],
+        };
+      }
+      const pair: CategoryPair = isCategoryPair(answer.category_pair) ? answer.category_pair : "benar_salah";
+      const values = Array.isArray(answer.correct_values)
+        ? (answer.correct_values as unknown[]).map((x) => x === true)
+        : options.map(() => true);
+      return { ...base, type, correct_index: null, category_pair: pair, correct_values: values };
     }
   }
 }
@@ -216,20 +317,34 @@ export function normalizeTextAnswer(s: string): string {
 
 /**
  * Kredit jawaban siswa (0-1).
- * - PG tunggal / benar-salah: 1 bila tepat.
- * - PG kompleks: (benar dipilih - salah dipilih) / jumlah kunci, min 0.
- * - Menjodohkan: pasangan benar / total pasangan (kredit sebagian).
- * Jawaban menjodohkan: array pairs, pairs[i] = indeks kanan untuk kiri i.
+ * - PG tunggal: 1 bila tepat.
+ * - PG kompleks (MCMA): (benar dipilih - salah dipilih) / jumlah kunci, min 0.
+ * - PGK Kategori: pernyataan yang dinilai benar / total pernyataan
+ *   (kredit sebagian). Jawaban: array angka per pernyataan — 0 = label
+ *   pertama (mis. Benar), 1 = label kedua (mis. Salah) — atau array boolean.
+ * - Baris lama "benar_salah": jawaban angka dibandingkan dengan
+ *   correct_index; jawaban array (dari tampilan kategori) memakai
+ *   elemen pertamanya.
+ * - Baris lama "menjodohkan": selalu 0 (soal itu diabaikan di ujian
+ *   dan di penilaian — lihat computeScore).
  */
 export function scoreAnswer(
   q: { type?: string | null; correct_index: number | null; answer?: Record<string, unknown> | null },
   answer: unknown
 ): number {
+  if (q.type === "menjodohkan") return 0;
+  if (q.type === "benar_salah") {
+    if (Array.isArray(answer)) {
+      const first = answer[0];
+      const v = typeof first === "boolean" ? (first ? 0 : 1) : Number(first);
+      return v === (q.correct_index ?? -1) ? 1 : 0;
+    }
+    return typeof answer === "number" && answer === (q.correct_index ?? -1) ? 1 : 0;
+  }
   const type: QuestionType = isQuestionType(q.type) ? q.type : "pilihan_ganda";
   const ans = q.answer ?? {};
   switch (type) {
     case "pilihan_ganda":
-    case "benar_salah":
       return typeof answer === "number" && answer === (q.correct_index ?? -1) ? 1 : 0;
     case "pilihan_ganda_kompleks": {
       if (!Array.isArray(answer)) return 0;
@@ -245,15 +360,20 @@ export function scoreAnswer(
       }
       return Math.max(0, (hits - falsePositives) / want.length);
     }
-    case "menjodohkan": {
+    case "pgk_kategori": {
       if (!Array.isArray(answer)) return 0;
-      const pairs = Array.isArray(ans.pairs) ? (ans.pairs as unknown[]).map((x) => Number(x)) : [];
-      if (pairs.length === 0) return 0;
+      const want = Array.isArray(ans.correct_values)
+        ? (ans.correct_values as unknown[]).map((x) => x === true)
+        : [];
+      if (want.length === 0) return 0;
       let hits = 0;
-      for (let i = 0; i < pairs.length; i++) {
-        if (Number(answer[i]) === pairs[i]) hits += 1;
+      for (let i = 0; i < want.length; i++) {
+        const raw = answer[i];
+        const v = typeof raw === "boolean" ? (raw ? 0 : 1) : Number(raw);
+        const expected = want[i] ? 0 : 1;
+        if (v === expected) hits += 1;
       }
-      return hits / pairs.length;
+      return hits / want.length;
     }
   }
 }
@@ -263,4 +383,10 @@ export function isAnswerCorrect(
   answer: unknown
 ): boolean {
   return scoreAnswer(q, answer) === 1;
+}
+
+/** Label pasangan kategori untuk ditampilkan (mis. ["Benar", "Salah"]). */
+export function categoryLabels(pair?: string | null): [string, string] {
+  const p: CategoryPair = isCategoryPair(pair) ? pair : "benar_salah";
+  return [...CATEGORY_PAIRS[p]] as [string, string];
 }

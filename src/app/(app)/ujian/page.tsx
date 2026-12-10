@@ -12,21 +12,20 @@ interface ExamQuestion {
   weight: number;
   image_url: string | null;
   image_caption?: string | null;
-  right_items?: string[];
+  category_pair?: string;
 }
 
-// Urutan kanan diacak secara deterministik per soal (seed = id soal),
-// supaya pasangan tidak bisa ditebak dari urutan aslinya.
-function shuffledRight(q: ExamQuestion): { display: number[] } {
-  const n = (q.right_items ?? []).length;
-  const idx = Array.from({ length: n }, (_, i) => i);
-  let seed = q.id * 2654435761;
-  const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
-  for (let i = n - 1; i > 0; i--) {
-    const j = Math.floor(rnd() * (i + 1));
-    [idx[i], idx[j]] = [idx[j], idx[i]];
+function categoryLabels(pair?: string): [string, string] {
+  switch (pair) {
+    case "sesuai_tidak":
+      return ["Sesuai", "Tidak Sesuai"];
+    case "mendukung_tidak":
+      return ["Mendukung", "Tidak Mendukung"];
+    case "setuju_tidak":
+      return ["Setuju", "Tidak Setuju"];
+    default:
+      return ["Benar", "Salah"];
   }
-  return { display: idx };
 }
 
 type ExamAnswer = number | number[] | string;
@@ -259,12 +258,12 @@ export default function UjianPage() {
     saveAnswers(exam.attemptId, answers, exam.doubt);
   }
 
-  function setMatching(qid: number, leftIdx: number, rightIdx: number) {
+  function setCategory(qid: number, stmtIdx: number, value: number) {
     if (!exam) return;
     const cur = exam.answers[String(qid)];
     const arr = Array.isArray(cur) ? [...cur] : [];
-    while (arr.length <= leftIdx) arr.push(-1);
-    arr[leftIdx] = rightIdx;
+    while (arr.length <= stmtIdx) arr.push(-1);
+    arr[stmtIdx] = value;
     const answers = { ...exam.answers, [String(qid)]: arr };
     setExam({ ...exam, answers });
     saveAnswers(exam.attemptId, answers, exam.doubt);
@@ -398,29 +397,36 @@ export default function UjianPage() {
                 Pilih semua jawaban yang benar (boleh lebih dari satu).
               </p>
             )}
-            {q.type === "menjodohkan" ? (
+            {q.type === "pgk_kategori" && (
+              <p className="hint">
+                Tentukan {categoryLabels(q.category_pair)[0]} atau{" "}
+                {categoryLabels(q.category_pair)[1]} untuk setiap pernyataan
+                berikut. Setiap pernyataan dinilai sendiri.
+              </p>
+            )}
+            {q.type === "pgk_kategori" ? (
               <div>
-                <p className="hint">Pasangkan tiap pernyataan di kolom kiri dengan jawaban yang tepat di kolom kanan.</p>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 12 }}>
-                  <div>
-                    <strong>Pernyataan</strong>
-                    <ol style={{ margin: "6px 0" }}>{q.options.map((o, i) => (<li key={i}>{o}</li>))}</ol>
-                  </div>
-                  <div>
-                    <strong>Pasangan</strong>
-                    <ol type="A" style={{ margin: "6px 0" }}>{shuffledRight(q).display.map((ri) => (<li key={ri}>{(q.right_items ?? [])[ri]}</li>))}</ol>
-                  </div>
-                </div>
-                {q.options.map((o, li) => {
+                {q.options.map((stmt, si) => {
                   const cur = exam.answers[String(q.id)];
-                  const val = Array.isArray(cur) ? cur[li] : undefined;
+                  const val = Array.isArray(cur) ? cur[si] : undefined;
+                  const [first, second] = categoryLabels(q.category_pair);
                   return (
-                    <div key={li} className="form-row">
-                      <label>{li + 1}. {o}</label>
-                      <select className="input" value={typeof val === "number" && val >= 0 ? String(val) : ""} onChange={(e) => setMatching(q.id, li, e.target.value === "" ? -1 : Number(e.target.value))}>
-                        <option value="">Pilih pasangan…</option>
-                        {shuffledRight(q).display.map((ri) => (<option key={ri} value={ri}>{String.fromCharCode(65 + shuffledRight(q).display.indexOf(ri))}. {(q.right_items ?? [])[ri]}</option>))}
-                      </select>
+                    <div key={si} className="form-row">
+                      <label>
+                        {si + 1}. {stmt}
+                      </label>
+                      <div className="btn-row">
+                        {[0, 1].map((v) => (
+                          <button
+                            key={v}
+                            type="button"
+                            className={`btn ${val === v ? "btn-primary" : ""}`}
+                            onClick={() => setCategory(q.id, si, v)}
+                          >
+                            {v === 0 ? first : second}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   );
                 })}

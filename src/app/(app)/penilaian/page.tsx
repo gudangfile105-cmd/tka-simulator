@@ -39,13 +39,27 @@ function keyText(it: AnalysisItem): string {
         .map((i) => `${String.fromCharCode(65 + i)}. ${it.options[i] ?? ""}`)
         .join(" + ");
     }
+    case "pgk_kategori": {
+      const pair = it.answer?.category_pair as string | undefined;
+      const labels =
+        pair === "sesuai_tidak"
+          ? ["Sesuai", "Tidak Sesuai"]
+          : pair === "mendukung_tidak"
+            ? ["Mendukung", "Tidak Mendukung"]
+            : pair === "setuju_tidak"
+              ? ["Setuju", "Tidak Setuju"]
+              : ["Benar", "Salah"];
+      const values = Array.isArray(it.answer?.correct_values)
+        ? (it.answer.correct_values as unknown[]).map((x) => x === true)
+        : [];
+      return it.options
+        .map((s, i) => `${i + 1}. ${s} — ${values[i] ? labels[0] : labels[1]}`)
+        .join("; ");
+    }
     case "benar_salah":
       return it.answer?.value === false ? "Salah" : "Benar";
-    case "menjodohkan": {
-      const right = Array.isArray(it.answer?.right_items) ? (it.answer.right_items as unknown[]).map((a) => String(a)) : [];
-      const pairs = Array.isArray(it.answer?.pairs) ? (it.answer.pairs as unknown[]).map((x) => Number(x)) : [];
-      return it.options.map((l, i) => `${l} - ${right[pairs[i]] ?? "-"}`).join("; ");
-    }
+    case "menjodohkan":
+      return "Soal lama (menjodohkan) — bukan bentuk TKA, tidak dinilai.";
     default:
       return `${String.fromCharCode(65 + it.correct_index)}. ${it.options[it.correct_index] ?? ""}`;
   }

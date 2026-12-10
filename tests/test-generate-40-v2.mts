@@ -4,6 +4,7 @@
 // dipulihkan + retry melengkapi; (3) panggilan gagal dulu -> retry
 // berhasil; (4) kurang terus-menerus -> peringatan berisi angka
 // pastinya; (5) retry mengembalikan soal yang sama -> duplikat dibuang.
+// Bentuk soal: PERSIS 3 bentuk resmi TKA 2026 (tanpa menjodohkan).
 import {
   generateDraftQuestions,
   extractJsonFromText,
@@ -33,9 +34,14 @@ function makeQ(type: string, i: number): Record<string, unknown> {
     return { ...base, options: ["A", "B", "C", "D"], correct_index: 1 };
   if (type === "pilihan_ganda_kompleks")
     return { ...base, options: ["A", "B", "C", "D"], correct_indexes: [0, 2] };
-  if (type === "benar_salah") return { ...base, correct_value: true };
-  if (type === "menjodohkan")
-    return { ...base, question_text: `Pasangkan (${i})`, options: ["Satu", "Dua", "Tiga"], right_items: ["Tiga", "Satu", "Dua"], pairs: [1, 2, 0] };
+  if (type === "pgk_kategori")
+    return {
+      ...base,
+      question_text: `Tentukan Benar atau Salah untuk setiap pernyataan berikut! (${i})`,
+      options: [`Pernyataan A nomor ${i}.`, `Pernyataan B nomor ${i}.`, `Pernyataan C nomor ${i}.`],
+      category_pair: "benar_salah",
+      correct_values: [true, false, true],
+    };
   return { ...base, model_answer: "Jawaban model.", scoring_guide: "Panduan." };
 }
 
@@ -58,14 +64,12 @@ async function mockFetch(_url: string, init: { body: string }) {
   // Deteksi jenis dari baris komposisi (bukan dari daftar aturan yang
   // menyebut semua jenis).
   const comp = prompt.match(/komposisi berikut: ([^.]+)\./)?.[1] ?? "";
-  const type = comp.includes("menjodohkan")
-    ? "menjodohkan"
+  const type = comp.includes("PGK kategori")
+    ? "pgk_kategori"
     : comp.includes("pilihan ganda kompleks")
     ? "pilihan_ganda_kompleks"
     : comp.includes("pilihan ganda")
     ? "pilihan_ganda"
-    : comp.includes("benar/salah")
-    ? "benar_salah"
     : "uraian";
   const key = `${type}:${n}`;
   const count = (calls.get(key) ?? 0) + 1;
@@ -96,21 +100,20 @@ async function mockFetch(_url: string, init: { body: string }) {
 }
 
 const input40: GenerateInput = {
-  subject: "Bahasa Indonesia",
-  material: "Membaca",
-  rombel: "V",
+  subject: "Matematika",
+  material: "Pecahan",
+  rombel: "VI",
   counts: {
-    pilihan_ganda: 10,
-    pilihan_ganda_kompleks: 10,
-    benar_salah: 10,
-    menjodohkan: 10,
+    pilihan_ganda: 14,
+    pilihan_ganda_kompleks: 13,
+    pgk_kategori: 13,
   },
   difficulty: "sedang",
 };
 const opts = { apiKey: "kunci-palsu", fetchFn: mockFetch as unknown as typeof fetch, model: "gemini-3.8-flash" };
-const fivePG = {
+const fivePG: GenerateInput = {
   ...input40,
-  counts: { pilihan_ganda: 5, pilihan_ganda_kompleks: 0, benar_salah: 0, isian: 0, uraian: 0 },
+  counts: { pilihan_ganda: 5, pilihan_ganda_kompleks: 0, pgk_kategori: 0 },
 };
 
 // 0. Perbaikan JSON terpotong langsung: 5 soal, potong di tengah soal ke-4 -> 3 pulih.
@@ -127,6 +130,7 @@ calls.clear(); mode = "short";
 let r = await generateDraftQuestions(input40, opts);
 t("kurang lalu retry: 40 draf", r.drafts.length === 40);
 t("kurang lalu retry: tanpa peringatan", r.warnings.length === 0);
+t("kurang lalu retry: hanya 3 bentuk resmi", new Set(r.drafts.map((d) => d.type)).size === 3 && !r.drafts.some((d) => (d.type as string) === "menjodohkan"));
 
 // 2. JSON terpotong di panggilan pertama -> perbaikan + retry = 5 penuh.
 calls.clear(); mode = "truncate";
@@ -143,7 +147,7 @@ t("gagal dulu lalu retry: 40 draf", r.drafts.length === 40);
 calls.clear(); mode = "alwaysShort";
 r = await generateDraftQuestions(input40, opts);
 t("kurang terus: draf kurang dari 40", r.drafts.length < 40);
-t("kurang terus: peringatan berisi angka", r.warnings.some((w) => /hanya \d+ dari 10/.test(w)));
+t("kurang terus: peringatan berisi angka", r.warnings.some((w) => /hanya \d+ dari \d+/.test(w)));
 
 // 5. Retry mengembalikan soal yang sama -> duplikat dibuang, bukan ganda.
 calls.clear(); mode = "duplicate";

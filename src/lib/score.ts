@@ -10,9 +10,13 @@ export interface ExamQuestion {
 
 /**
  * Nilai = bobot jawaban benar / total bobot × 100.
- * v2: semua 4 jenis soal dinilai otomatis (termasuk menjodohkan, kredit
- * sebagian per pasangan). `manual` selalu 0, dipertahankan untuk
- * kompatibilitas bentuk hasil lama.
+ * v2 (TKA 2026, Perkaban BSKAP 047/H/AN/2025): hanya 3 bentuk resmi
+ * yang dinilai otomatis (PG, PG kompleks MCMA, PGK Kategori dengan
+ * kredit sebagian per pernyataan). `manual` selalu 0, dipertahankan
+ * untuk kompatibilitas bentuk hasil lama.
+ * Baris lama bertipe "menjodohkan" DIABAIKAN sepenuhnya — tidak masuk
+ * total bobot maupun jumlah soal — supaya paket lama tidak rusak
+ * nilainya hanya karena berisi soal lama.
  */
 export function computeScore(
   questions: ExamQuestion[],
@@ -24,6 +28,8 @@ export function computeScore(
   let total = 0;
   let manual = 0;
   for (const q of questions) {
+    // Soal lama menjodohkan bukan bentuk TKA — abaikan dari penilaian.
+    if (q.type === "menjodohkan") continue;
     void manual;
     const w = Number(q.weight) || 1;
     totalWeight += w;

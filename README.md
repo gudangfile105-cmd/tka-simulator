@@ -85,22 +85,34 @@ penyimpanan file lokal dan tidak ada kode khusus Muse.
   dengan token, timer hitung mundur, jawaban tersimpan otomatis, navigasi
   soal + tandai ragu-ragu, deteksi pindah tab (tercatat sebagai pelanggaran
   untuk pengawas), nilai langsung tampil setelah mengirim jawaban.
-- **Buat Soal dengan AI dari bahan (Gemini, v2)**: di Bank Soal, guru (untuk
+- **Buat Soal dengan AI dari bahan (Gemini, v2 — TKA 2026)**: di Bank Soal, guru (untuk
   kelas yang diampunya) dan admin meng-upload **bahan soal PDF / Word (.docx,
   maks. 10 MB)** — sistem mengekstrak teks bahan dan mendeteksi gambar di
   dalamnya (atau materi bisa diketik sendiri). Setelah klik Generate, AI
-  membuat soal dari bahan itu dengan jumlah yang bisa diatur untuk tepat 4
-  jenis soal — pilihan ganda tunggal, pilihan ganda kompleks, pernyataan
-  benar/salah, dan menjodohkan (maks. 40 soal per sekali generate) — dan
-  tingkat kesulitan yang bisa dipilih (mudah/sedang/sulit). Hasil generate
-  masuk ke **draf soal di sistem**: ditinjau dan diedit dulu (termasuk
-  melampirkan gambar dari bahan ke soal yang merujuk gambar), lalu disimpan
-  ke paket milik guru itu atau paket baru. Bukan file Word/PDF untuk diunduh.
-  Pemutar ujian mendukung keempat jenis soal (kompleks = centang semua yang
-  benar; menjodohkan = pasangkan tiap pernyataan kiri dengan jawaban kanan,
-  dinilai sebagian per pasangan benar) dan menampilkan gambar soal di tengah
-  dengan keterangannya. Semua soal dinilai otomatis; tidak ada lagi
-  isian/uraian di v2.
+  membuat soal dari bahan itu dengan jumlah yang bisa diatur untuk PERSIS 3
+  bentuk resmi TKA 2026 (Perkaban BSKAP No. 047/H/AN/2025) — pilihan ganda
+  sederhana, pilihan ganda kompleks (MCMA), dan PGK Kategori (Benar/Salah,
+  Sesuai/Tidak Sesuai, Mendukung/Tidak Mendukung, Setuju/Tidak Setuju) —
+  maks. 40 soal per sekali generate, dan tingkat kesulitan yang bisa dipilih
+  (mudah/sedang/sulit). Hanya ada 2 mata uji: Bahasa Indonesia (membaca saja)
+  dan Matematika. Tombol **"Paket TKA 30 Soal (75 menit)"** mengatur total
+  30 soal dengan komposisi acuan dari latihan resmi Pusmendik (BIN: 16 PG +
+  6 MCMA + 8 Kategori; Matematika: 18 PG + 3 MCMA + 9 Kategori) — acuan
+  tersebut BUKAN proporsi resmi BSKAP, karena tidak ada proporsi resmi yang
+  diterbitkan. Untuk Bahasa Indonesia bisa dipilih kompetensi membaca
+  (Tekstual / Inferensial / Evaluasi dan Apresiasi); untuk Matematika bisa
+  dipilih unsur materi (Bilangan / Geometri dan Pengukuran / Data) dan level
+  kognitif (L1 / L2 / L3). Topik yang dilarang di SD — aljabar, peluang,
+  lingkaran, tabung/kerucut, diagram lingkaran/garis, mean/median/modus —
+  tidak akan dibuat AI. Hasil generate masuk ke **draf soal di sistem**:
+  ditinjau dan diedit dulu (termasuk melampirkan gambar dari bahan ke soal
+  yang merujuk gambar), lalu disimpan ke paket milik guru itu atau paket
+  baru. Bukan file Word/PDF untuk diunduh. Pemutar ujian mendukung ketiga
+  bentuk resmi (kompleks = centang semua yang benar; kategori = nilai tiap
+  pernyataan, dinilai sebagian per pernyataan benar) dan menampilkan gambar
+  soal di tengah dengan keterangannya. Semua soal dinilai otomatis; tidak
+  ada lagi isian/uraian/menjodohkan di v2 — menjodohkan bukan bentuk soal
+  resmi TKA.
 - **Monitoring**: status pengerjaan (auto-refresh 10 detik), log pelanggaran,
   kunci akun / buka semua kunci, selesaikan paksa.
 - **Penilaian**: nilai otomatis dari bobot soal, analisis butir soal
@@ -155,7 +167,7 @@ ke huruf Latin. Aplikasi juga memuat font **Noto Sans Javanese**
 benar di semua perangkat, bukan kotak-kotak. Guru tetap wajib meninjau
 draf sebelum disimpan (model kadang tetap mengalihaksarakan). Catatan
 praktis: untuk materi aksara Jawa pakailah **pilihan ganda / kompleks /
-benar-salah / menjodohkan** (siswa tinggal mengetuk jawaban).
+PGK Kategori** (siswa tinggal mengetuk jawaban).
 
 ## Menjalankan lokal
 

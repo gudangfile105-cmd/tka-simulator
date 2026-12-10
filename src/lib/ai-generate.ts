@@ -2,6 +2,12 @@
  * Generate soal dengan AI (Google Gemini) — semuanya berjalan di server,
  * kunci API tidak pernah dikirim ke browser.
  */
+import {
+  BIN_COMPETENCIES,
+  FORBIDDEN_MATH_TOPICS,
+  MATH_ELEMENTS,
+  MATH_LEVELS,
+} from "./tka-framework";
 import { query } from "./db";
 import {
   validateDraft,
@@ -65,6 +71,18 @@ export interface GenerateInput {
   difficulty: Difficulty;
   /** Jumlah gambar yang terdeteksi di bahan yang diunggah guru (0 bila tidak ada). */
   imageCount?: number;
+  /**
+   * Pilihan kerangka TKA 2026 (Perkaban BSKAP 047/H/AN/2025).
+   * - Bahasa Indonesia: competency + subCompetency (tanpa level L1/L2/L3).
+   * - Matematika: element + cognitiveLevel (L1/L2/L3).
+   * Kosong = semua kompetensi/unsur/level dalam mapel itu.
+   */
+  tka?: {
+    competency?: string;
+    subCompetency?: string;
+    element?: string;
+    cognitiveLevel?: string;
+  };
 }
 
 /** Arahan tingkat kesulitan yang disisipkan ke prompt Gemini. */
@@ -114,22 +132,75 @@ export async function resolveGeminiApiKey(
   return { configured: false, key: null, source: null };
 }
 
-/** Bangun prompt terstruktur (Bahasa Indonesia) untuk Gemini. */
+/** Bangun prompt terstruktur (Bahasa Indonesia) untuk Gemini.
+ * Kerangka: TKA 2026 jenjang SD/MI, Perkaban BSKAP No. 047/H/AN/2025.
+ * Hanya 3 bentuk resmi — PG sederhana, PGK MCMA, PGK Kategori.
+ * Menjodohkan TIDAK PERNAH diminta. */
 export function buildAiPrompt(input: GenerateInput): string {
   const parts: string[] = [];
   if (input.counts.pilihan_ganda > 0)
     parts.push(`${input.counts.pilihan_ganda} soal pilihan ganda`);
   if (input.counts.pilihan_ganda_kompleks > 0)
-    parts.push(`${input.counts.pilihan_ganda_kompleks} soal pilihan ganda kompleks`);
-  if (input.counts.benar_salah > 0)
-    parts.push(`${input.counts.benar_salah} soal pernyataan benar/salah`);
-  if ((input.counts as Record<string, number>).menjodohkan > 0)
-    parts.push(`${(input.counts as Record<string, number>).menjodohkan} soal menjodohkan`);
+    parts.push(`${input.counts.pilihan_ganda_kompleks} soal pilihan ganda kompleks (MCMA)`);
+  if (input.counts.pgk_kategori > 0)
+    parts.push(`${input.counts.pgk_kategori} soal PGK kategori`);
   const total = Object.values(input.counts).reduce((a, b) => a + b, 0);
+  const tka = input.tka ?? {};
+  const isBin = input.subject === "Bahasa Indonesia";
+
+  const framework: string[] = [
+    "KERANGKA RESMI: Tes Kemampuan Akademik (TKA) 2026 jenjang SD/MI, Kelas VI, sesuai Perkaban BSKAP No. 047/H/AN/2025. Hanya ada 2 mata uji: Bahasa Indonesia (membaca saja) dan Matematika. Bentuk soal resmi HANYA 3: (1) pilihan ganda sederhana, (2) pilihan ganda kompleks model MCMA, (3) pilihan ganda kompleks model kategori. JANGAN PERNAH membuat soal menjodohkan, isian, uraian, atau esai — bentuk itu tidak ada di TKA.",
+    "Soal boleh berbentuk soal tunggal atau soal grup: 2-3 soal yang memakai satu stimulus yang sama (satu teks bacaan, satu gambar/diagram batang/piktogram/tabel frekuensi, atau satu infografik).",
+  ];
+
+  if (isBin) {
+    const comp = BIN_COMPETENCIES.find((c) => c.value === tka.competency);
+    framework.push(
+      "MATA UJI: Bahasa Indonesia — MEMBACA SAJA. Jangan membuat soal tata bahasa, menulis, atau ejaan. Teks: teks informasi (fakta sederhana, skala lokal/nasional) atau teks fiksi (latar konkret, tokoh datar, satu konflik dengan penyelesaian tertutup, alur maju, sudut pandang orang pertama). Panjang teks 150-200 kata (kecuali puisi); kalimat 3-7 kata dengan pola SPOK; kosakata konkret dan sebagian besar denotatif."
+    );
+    framework.push(
+      "KOMPETENSI MEMBACA (pilih sesuai permintaan): (1) Pemahaman Tekstual — kosakata umum/khusus; identifikasi objek dari kosakata; susun kembali informasi sebagai ikhtisar/bagan; informasi tersurat. (2) Pemahaman Inferensial — ide pokok, gagasan pendukung, amanat, tokoh, peristiwa, dan/atau nilai; perubahan sederhana pada objek/karakter/latar; makna ungkapan. (3) Evaluasi dan Apresiasi — relevansi peristiwa dengan kehidupan sehari-hari; kesesuaian antarunsur/antarinformasi; respons emosional terhadap teks fiksi."
+    );
+    if (comp) {
+      framework.push(
+        `BATASI soal HANYA pada kompetensi ${comp.label}: ${comp.description}` +
+          (tka.subCompetency ? ` Sub-kompetensi yang dituju: ${tka.subCompetency}.` : "")
+      );
+    }
+    framework.push(
+      "Bahasa Indonesia TIDAK memakai level kognitif L1/L2/L3 — level itu hanya untuk Matematika. Jangan menuliskan L1, L2, atau L3 pada soal Bahasa Indonesia."
+    );
+  } else {
+    const el = MATH_ELEMENTS.find((e) => e.value === tka.element);
+    const lv = MATH_LEVELS.find((l) => l.value === tka.cognitiveLevel);
+    framework.push(
+      "MATA UJI: Matematika — mengukur pemahaman fakta, konsep, prinsip, dan prosedur matematika serta pemecahan masalah, dalam konteks matematika dan kehidupan sehari-hari (pribadi, keluarga, lingkungan sekitar). Kemampuan yang diukur: pengetahuan matematika; representasi matematis; penalaran; pemecahan masalah matematis; koneksi matematis."
+    );
+    framework.push(
+      "UNSUR MATERI (hanya ini): (1) Bilangan — " +
+        MATH_ELEMENTS[0].topics +
+        " (2) Geometri dan Pengukuran — " +
+        MATH_ELEMENTS[1].topics +
+        " (3) Data — " +
+        MATH_ELEMENTS[2].topics
+    );
+    framework.push(
+      "TOPIK YANG DILARANG KERAS — jangan pernah membuat soal tentang: " +
+        FORBIDDEN_MATH_TOPICS.join(", ") +
+        ". Topik-topik itu hanya ada di jenjang SMP, bukan SD."
+    );
+    framework.push(
+      "LEVEL KOGNITIF (Matematika saja): L1 Pengetahuan dan Pemahaman — menghitung; memahami informasi dari grafik/tabel/diagram/infografik; mengelompokkan; mengidentifikasi. L2 Aplikasi — memodelkan masalah kontekstual menjadi kalimat matematika; mengaplikasikan rumus pada masalah yang sudah dikenal/rutin; menginterpretasikan makna. L3 Penalaran — menganalisis hubungan antarkonsep; memecahkan masalah baru/tidak rutin dengan mengaitkan beberapa konsep; mengevaluasi strategi dan solusi; menyimpulkan secara valid."
+    );
+    if (el) framework.push(`BATASI soal HANYA pada unsur ${el.label}: ${el.topics}`);
+    if (lv) framework.push(`BATASI soal HANYA pada level kognitif ${lv.label}: ${lv.description}`);
+  }
 
   return [
     "Kamu adalah pembuat soal ujian sekolah yang teliti. Buat soal dalam Bahasa Indonesia",
     `untuk mata pelajaran ${input.subject}, kelas ${input.rombel}, dengan materi: ${input.material}.`,
+    "",
+    ...framework,
     "",
     "Jika materi mengandung aksara Jawa (atau aksara daerah / huruf non-Latin lainnya), tulis aksara itu apa adanya di teks soal, pilihan jawaban, dan kunci jawaban — jangan dialihaksarakan ke huruf Latin. Contoh: aksara ꦲꦤꦕꦫꦏ tetap ditulis ꦲꦤꦕꦫꦏ.",
     "",
@@ -140,8 +211,7 @@ export function buildAiPrompt(input: GenerateInput): string {
     "Aturan tiap jenis soal (WAJIB dipatuhi):",
     "- pilihan_ganda: tepat 4 pilihan jawaban (options), tepat 1 kunci jawaban (correct_index 0-3).",
     "- pilihan_ganda_kompleks: minimal 4 pilihan jawaban, minimal 2 kunci jawaban (correct_indexes, mis. [0, 2]).",
-    "- benar_salah: satu pernyataan, lalu correct_value true bila pernyataan benar atau false bila salah.",
-    "- menjodohkan: kolom kiri berisi 3-5 pernyataan (options), kolom kanan berisi jawaban pasangannya (right_items, jumlah sama), lalu pairs berisi pemetaan indeks kiri ke indeks kanan, mis. pairs [2, 0, 1] berarti pernyataan kiri 1 cocok dengan jawaban kanan 3, kiri 2 dengan kanan 1, kiri 3 dengan kanan 2. right_items harus diacak, jangan berurutan dengan options.",
+    "- pgk_kategori: question_text berisi perintah menilai (mis. \"Tentukan Benar atau Salah untuk setiap pernyataan berikut!\"), options berisi 2-5 pernyataan, category_pair salah satu dari \"benar_salah\", \"sesuai_tidak\", \"mendukung_tidak\", \"setuju_tidak\", dan correct_values berisi satu boolean per pernyataan (true = label pertama, mis. Benar; false = label kedua, mis. Salah).",
     "",
     "Soal harus sesuai materi dan jelas, dan setiap soal harus mengikuti tingkat kesulitan di atas.",
     ...(input.imageCount && input.imageCount > 0
@@ -168,17 +238,11 @@ export function buildAiPrompt(input: GenerateInput): string {
         weight: 1,
       },
       {
-        type: "benar_salah",
-        question_text: "Contoh pernyataan.",
-        correct_value: true,
-        weight: 1,
-      },
-      {
-        type: "menjodohkan",
-        question_text: "Pasangkan tiap pernyataan dengan jawaban yang tepat.",
-        options: ["Ibu kota Indonesia", "Ibu kota Jawa Barat", "Ibu kota Jawa Timur"],
-        right_items: ["Surabaya", "Jakarta", "Bandung"],
-        pairs: [1, 2, 0],
+        type: "pgk_kategori",
+        question_text: "Tentukan Benar atau Salah untuk setiap pernyataan berikut!",
+        options: ["Pernyataan pertama.", "Pernyataan kedua.", "Pernyataan ketiga."],
+        category_pair: "benar_salah",
+        correct_values: [true, false, true],
         weight: 1,
       },
     ]),
@@ -400,16 +464,14 @@ async function callGeminiOnce(
 const TYPE_ORDER: QuestionType[] = [
   "pilihan_ganda",
   "pilihan_ganda_kompleks",
-  "benar_salah",
-  "menjodohkan",
+  "pgk_kategori",
 ];
 
 function singleTypeCounts(type: QuestionType, n: number): GenerateCounts {
   const counts: GenerateCounts = {
     pilihan_ganda: 0,
     pilihan_ganda_kompleks: 0,
-    benar_salah: 0,
-    menjodohkan: 0,
+    pgk_kategori: 0,
   };
   counts[type] = n;
   return counts;
@@ -429,8 +491,7 @@ function singleTypeCounts(type: QuestionType, n: number): GenerateCounts {
 const CHUNK_SIZE: Record<QuestionType, number> = {
   pilihan_ganda: 5,
   pilihan_ganda_kompleks: 5,
-  benar_salah: 5,
-  menjodohkan: 5,
+  pgk_kategori: 5,
 };
 
 function splitCount(n: number, size: number): number[] {

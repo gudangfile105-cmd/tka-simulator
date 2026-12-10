@@ -31,7 +31,8 @@ export default function JadwalPage() {
   const [fPackage, setFPackage] = useState("");
   const [fTitle, setFTitle] = useState("");
   const [fRombel, setFRombel] = useState("");
-  const [fDuration, setFDuration] = useState(60);
+  // TKA 2026: 75 menit per mapel (Kepmendikdasmen 56/2026 Bab VIII).
+  const [fDuration, setFDuration] = useState(75);
   const [fStarts, setFStarts] = useState("");
   const [fEnds, setFEnds] = useState("");
   const [fToken, setFToken] = useState("");

@@ -204,16 +204,38 @@ export async function POST(req: Request) {
     packageTitle: schedule.package_title,
     durationMinutes: respDuration,
     endsAt: endsAt.toISOString(),
-    questions: qs.rows.map((q) => ({
-      id: q.id,
-      type: q.type,
-      question_text: q.question_text,
-      options: q.options,
-      weight: q.weight,
-      image_url: q.image_url,
-      image_caption: q.image_caption,
-      right_items: Array.isArray(q.answer?.right_items) ? (q.answer!.right_items as unknown[]).map((a) => String(a)) : undefined,
-    })),
+    questions: qs.rows
+      // Baris lama "menjodohkan" bukan bentuk TKA — jangan kirim ke
+      // siswa (dan jangan dinilai; computeScore juga mengabaikannya).
+      .filter((q) => q.type !== "menjodohkan")
+      .map((q) => {
+        // Baris lama "benar_salah": jadikan PGK Kategori satu pernyataan
+        // (pernyataannya adalah teks soal itu sendiri).
+        if (q.type === "benar_salah") {
+          return {
+            id: q.id,
+            type: "pgk_kategori",
+            question_text: "Tentukan Benar atau Salah untuk pernyataan berikut!",
+            options: [q.question_text],
+            weight: q.weight,
+            image_url: q.image_url,
+            image_caption: q.image_caption,
+            category_pair: "benar_salah",
+          };
+        }
+        const answer = q.answer ?? {};
+        return {
+          id: q.id,
+          type: q.type,
+          question_text: q.question_text,
+          options: q.options,
+          weight: q.weight,
+          image_url: q.image_url,
+          image_caption: q.image_caption,
+          category_pair:
+            typeof answer.category_pair === "string" ? answer.category_pair : undefined,
+        };
+      }),
     answers,
     doubt,
   });

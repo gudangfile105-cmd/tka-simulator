@@ -12,6 +12,16 @@ import {
   type GenerateCounts,
 } from "@/lib/ai-generate";
 import type { QuestionType } from "@/lib/question-types";
+import {
+  BIN_COMPETENCIES,
+  MATH_ELEMENTS,
+  MATH_LEVELS,
+  TKA_SUBJECTS,
+  isBinCompetency,
+  isMathElement,
+  isMathLevel,
+  isTkaSubject,
+} from "@/lib/tka-framework";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -27,8 +37,7 @@ export async function GET() {
 const COUNT_KEYS: QuestionType[] = [
   "pilihan_ganda",
   "pilihan_ganda_kompleks",
-  "benar_salah",
-  "menjodohkan",
+  "pgk_kategori",
 ];
 
 function parseCounts(body: Record<string, unknown>): GenerateCounts | string {
@@ -65,11 +74,70 @@ export async function POST(req: Request) {
   const subject = String(body.subject ?? "").trim();
   const material = String(body.material ?? "").trim();
   const rombel = String(body.rombel ?? "").trim();
+  // TKA 2026 SD (Perkaban BSKAP 047/H/AN/2025): hanya 2 mata uji.
   if (!subject) {
     return NextResponse.json(
       { error: "Mata pelajaran wajib diisi." },
       { status: 400 }
     );
+  }
+  if (!isTkaSubject(subject)) {
+    return NextResponse.json(
+      {
+        error: `TKA 2026 jenjang SD hanya menguji ${TKA_SUBJECTS.join(" dan ")}.`,
+      },
+      { status: 400 }
+    );
+  }
+  // Pilihan kerangka TKA — divalidasi sesuai mapel (BIN: kompetensi;
+  // Matematika: unsur + level). Level L1/L2/L3 tidak berlaku untuk BIN.
+  const tkaRaw = (body.tka ?? {}) as Record<string, unknown>;
+  const tka: {
+    competency?: string;
+    subCompetency?: string;
+    element?: string;
+    cognitiveLevel?: string;
+  } = {};
+  if (subject === "Bahasa Indonesia") {
+    if (tkaRaw.competency !== undefined && tkaRaw.competency !== "") {
+      if (!isBinCompetency(tkaRaw.competency)) {
+        return NextResponse.json(
+          { error: "Kompetensi Bahasa Indonesia tidak dikenal." },
+          { status: 400 }
+        );
+      }
+      tka.competency = String(tkaRaw.competency);
+      const comp = BIN_COMPETENCIES.find((c) => c.value === tka.competency);
+      if (tkaRaw.subCompetency !== undefined && tkaRaw.subCompetency !== "") {
+        const sub = String(tkaRaw.subCompetency);
+        if (!comp || !(comp.sub as readonly string[]).includes(sub)) {
+          return NextResponse.json(
+            { error: "Sub-kompetensi tidak cocok dengan kompetensi yang dipilih." },
+            { status: 400 }
+          );
+        }
+        tka.subCompetency = sub;
+      }
+    }
+  } else {
+    if (tkaRaw.element !== undefined && tkaRaw.element !== "") {
+      if (!isMathElement(tkaRaw.element)) {
+        return NextResponse.json(
+          { error: "Unsur materi Matematika tidak dikenal." },
+          { status: 400 }
+        );
+      }
+      tka.element = String(tkaRaw.element);
+    }
+    if (tkaRaw.cognitiveLevel !== undefined && tkaRaw.cognitiveLevel !== "") {
+      if (!isMathLevel(tkaRaw.cognitiveLevel)) {
+        return NextResponse.json(
+          { error: "Level kognitif tidak dikenal. Pilih L1, L2, atau L3." },
+          { status: 400 }
+        );
+      }
+      tka.cognitiveLevel = String(tkaRaw.cognitiveLevel);
+    }
   }
   if (!material) {
     return NextResponse.json(
@@ -138,7 +206,7 @@ export async function POST(req: Request) {
         ? Math.floor(body.imageCount)
         : 0;
     const result = await generateDraftQuestions(
-      { subject, material, rombel, counts, difficulty, imageCount },
+      { subject, material, rombel, counts, difficulty, imageCount, tka },
       { apiKey: key }
     );
     return NextResponse.json({
