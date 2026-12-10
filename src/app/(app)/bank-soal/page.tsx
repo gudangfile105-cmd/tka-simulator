@@ -410,13 +410,19 @@ export default function BankSoalPage() {
           rows={3}
           value={qText}
           onChange={(e) => setQText(e.target.value)}
+          placeholder="cth. Bacalah teks berikut untuk menjawab soal nomor 1–3!&#10;&#10;Wisata Jolotundo Nganjuk atau Jolotundo Edupark merupakan salah satu tempat wisata di Nganjuk yang sedang hits. ...&#10;&#10;Kata &quot;Edupark&quot; pada nama Jolotundo Edupark merujuk pada kosakata khusus yang menggabungkan konsep ...."
           required
         />
+        <p className="hint" style={{ margin: "4px 0" }}>
+          Tips alinea: pisahkan tiap alinea dengan SATU baris kosong (tekan
+          Enter 2x). Kalimat pengantar seperti “Bacalah teks berikut …” tulis
+          sebagai alinea sendiri. Alinea panjang tampil rata kiri-kanan.
+        </p>
         {qText.trim() && (
-          <p className="hint" style={{ margin: "4px 0" }}>
+          <div className="hint" style={{ margin: "4px 0" }}>
             Pratinjau (pecahan tampil dengan garis per asli):{" "}
             <MathText text={qText} />
-          </p>
+          </div>
         )}
       </div>
       {(qType === "pilihan_ganda" || qType === "pilihan_ganda_kompleks") && (
@@ -557,7 +563,7 @@ export default function BankSoalPage() {
           onChange={(e) => setQExplanation(e.target.value)}
           placeholder="cth. Samakan penyebut menjadi 4, lalu jumlahkan pembilangnya."
         />
-        <p className="hint" style={{ margin: "4px 0" }}>
+        <div className="hint" style={{ margin: "4px 0" }}>
           Jelaskan mengapa kunci jawaban itu benar. Pembahasan tampil di
           akun sekolah bersama kunci jawaban.
           {qExplanation.trim() && (
@@ -565,7 +571,7 @@ export default function BankSoalPage() {
               {" "}Pratinjau: <MathText text={qExplanation} />
             </>
           )}
-        </p>
+        </div>
         <div className="btn-row">
           <button
             type="button"
@@ -918,14 +924,14 @@ export default function BankSoalPage() {
                 <p className="hint" style={{ margin: "4px 0" }}>
                   {keySummary(q)}
                 </p>
-                <p style={{ margin: "6px 0", background: "var(--surface-muted, #f6f1e7)", border: "1px solid var(--border)", borderRadius: 8, padding: "8px 10px" }}>
+                <div style={{ margin: "6px 0", background: "var(--surface-muted, #f6f1e7)", border: "1px solid var(--border)", borderRadius: 8, padding: "8px 10px" }}>
                   <strong>Pembahasan:</strong>{" "}
                   {q.explanation?.trim() ? (
                     <MathText text={q.explanation} />
                   ) : (
                     <span className="muted">—</span>
                   )}
-                </p>
+                </div>
                 {selected.editable && !isGuru && (
                   <div className="btn-row">
                     <button className="btn btn-sm" onClick={() => startEditQ(q, i + 1)}>
@@ -1751,10 +1757,10 @@ function DraftEditor({
         value={draft.question_text}
         onChange={(e) => onChange({ ...draft, question_text: e.target.value })}
       />
-      <p className="hint" style={{ margin: "4px 0" }}>
+      <div className="hint" style={{ margin: "4px 0" }}>
         Pratinjau (pecahan tampil dengan garis per asli):{" "}
         <MathText text={draft.question_text} />
-      </p>
+      </div>
       <div className="form-row mt">
         <label>Pembahasan (1-2 kalimat, level SD)</label>
         <textarea
@@ -1764,7 +1770,7 @@ function DraftEditor({
           onChange={(e) => onChange({ ...draft, explanation: e.target.value })}
           placeholder="cth. Samakan penyebut menjadi 4, lalu jumlahkan pembilangnya."
         />
-        <p className="hint" style={{ margin: "4px 0" }}>
+        <div className="hint" style={{ margin: "4px 0" }}>
           Jelaskan mengapa kunci jawaban itu benar — tampil di akun sekolah
           bersama kunci jawaban.
           {(draft.explanation ?? "").trim() && (
@@ -1772,7 +1778,7 @@ function DraftEditor({
               {" "}Pratinjau: <MathText text={draft.explanation ?? ""} />
             </>
           )}
-        </p>
+        </div>
       </div>
       {(draft.type === "pilihan_ganda" || draft.type === "pilihan_ganda_kompleks") && (
         <div className="mt">

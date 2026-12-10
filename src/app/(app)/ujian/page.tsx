@@ -391,9 +391,9 @@ export default function UjianPage() {
             {q.image_url && q.image_position === "above" && (
               <QuestionImage src={q.image_url} caption={q.image_caption} maxHeight={300} />
             )}
-            <p style={{ fontSize: 16 }}>
+            <div style={{ fontSize: 16 }}>
               <MathText text={q.question_text} />
-            </p>
+            </div>
             {q.image_url && q.image_position !== "above" && (
               <QuestionImage src={q.image_url} caption={q.image_caption} maxHeight={300} />
             )}

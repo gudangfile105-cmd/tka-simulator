@@ -166,6 +166,25 @@ export function normalizeMathText(input: string): string {
   return normalized.replace(/\u0000(\d+)\u0000/g, (_, i: string) => kept[Number(i)] ?? "");
 }
 
+/**
+ * Pecah teks menjadi paragraf.
+ *
+ * Aturan ketik (2026-12-10, Este): satu alinea = satu blok teks, dipisah
+ * dengan SATU baris kosong (dua newline atau lebih). Baris baru tunggal
+ * di dalam alinea dipertahankan (dirender jadi <br/> oleh MathText).
+ * Menangani \r\n (Windows) dan baris kosong yang berisi spasi.
+ * Dipakai MathText supaya teks bacaan Bahasa Indonesia tampil rapi
+ * rata kiri-kanan dengan alinea, bukan satu blok besar.
+ */
+export function splitParagraphs(input: string): string[] {
+  if (!input) return [];
+  const norm = input.replace(/\r\n?/g, "\n");
+  return norm
+    .split(/\n\s*\n+/)
+    .map((p) => p.trim())
+    .filter((p) => p.length > 0);
+}
+
 /** Apakah teks masih mengandung pecahan garis miring "angka/angka"? */
 export function containsSlashFraction(input: string): boolean {
   if (!input) return false;
