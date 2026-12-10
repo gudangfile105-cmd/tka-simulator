@@ -9,7 +9,12 @@ import { saveMaterial } from "@/lib/materials";
 export const dynamic = "force-dynamic";
 // PDF bergambar bisa butuh waktu parsing lama (terutama ekstraksi gambar);
 // tanpa maxDuration, Vercel memakai batas default 15 detik dan fungsi
-// yang kehabisan waktu dikembalikan sebagai HTTP 500 misterius.
+// yang kehabisan waktu dimatikan platform.
+// maxDuration = 60 AMAN untuk paket Vercel Hobby: batas maks Hobby 60
+// detik (tanpa Fluid Compute) / 300 detik (dengan Fluid Compute, default
+// baru Vercel) — diverifikasi dari dokumen Vercel 2026-12-10. Nilai 60
+// tidak bisa menggagalkan deployment; fungsi yang melewatinya pun
+// dikembalikan platform sebagai 504, bukan 500.
 export const maxDuration = 60;
 
 /**
@@ -24,6 +29,30 @@ export const maxDuration = 60;
  * supaya upload tidak gagal total.
  */
 export async function POST(req: Request) {
+  // JARING PENGAMAN LUAR (2026-12-10): route ini TIDAK BOLEH mengembalikan
+  // 500 telanjang apa pun yang terjadi di dalam — semua kegagalan
+  // dipetakan ke JSON (400/500 dengan pesan jelas). Bila ada langkah yang
+  // lolos dari semua try/catch di dalam, tangkapan di sini yang
+  // menyelamatkannya, dan penyebabnya tercatat di Vercel Runtime Logs
+  // (langkah + pesan error, tanpa isi file dan tanpa rahasia).
+  try {
+    return await handleUpload(req);
+  } catch (e) {
+    console.error(
+      "[upload-material] langkah=tak-terduga",
+      e instanceof Error ? e.message : String(e)
+    );
+    return NextResponse.json(
+      {
+        error:
+          "Gagal mengunggah bahan. Server sedang bermasalah — coba lagi sebentar lagi. Bila tetap gagal, coba PDF lain yang lebih kecil.",
+      },
+      { status: 500 }
+    );
+  }
+}
+
+async function handleUpload(req: Request) {
   // Upload bahan HANYA untuk admin (generate hanya admin sejak 2026-12-10).
   const me = await requireUser(["admin"]);
   if (me instanceof Response) return me;
@@ -63,6 +92,7 @@ export async function POST(req: Request) {
     } catch (e) {
       saved = { id: null, tableMissing: false };
       saveError = e instanceof Error ? e.message : "tidak diketahui";
+      console.error("[upload-material] langkah=simpan file=" + file.name, saveError);
     }
     return NextResponse.json({
       fileName: result.fileName,
@@ -82,12 +112,16 @@ export async function POST(req: Request) {
           : null,
     });
   } catch (e) {
+    const msg = e instanceof Error ? e.message : "";
+    console.error(
+      "[upload-material] langkah=parse file=" + file.name + " size=" + file.size,
+      msg || "(tanpa pesan)"
+    );
     return NextResponse.json(
       {
         error:
-          e instanceof Error
-            ? e.message
-            : "Gagal membaca file bahan. Pastikan file PDF / DOCX tidak rusak.",
+          msg ||
+          "Gagal membaca file bahan. Pastikan file PDF / DOCX tidak rusak.",
       },
       { status: 400 }
     );

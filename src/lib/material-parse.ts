@@ -7,10 +7,73 @@
  * dilampirkan ke draf soal dan tampil di ujian.
  */
 import { createHash } from "node:crypto";
-import { PDFParse } from "pdf-parse";
 import * as mammoth from "mammoth";
-import sharp from "sharp";
 import { MAX_IMAGE_LENGTH } from "./question-types";
+
+/**
+ * Pustaka berat dimuat MALAS (lazy), bukan diimpor di atas modul.
+ *
+ * PELAJARAN DARI ERROR 500 LIVE (2026-12-10): `sharp` dan `pdf-parse`
+ * diimpor di level atas modul. Bila biner natif sharp gagal dimuat di
+ * runtime serverless Vercel (modul JS terbawa, file .node tidak — kasus
+ * klasik saat bundel serverless), SELURUH modul gagal diimpor dan route
+ * upload mengembalikan 500 untuk SEMUA file, bahkan PDF teks saja.
+ * Dengan lazy import di dalam try/catch, kegagalan memuat satu pustaka
+ * hanya mematikan fitur itu (gambar dilewati / pesan jelas), bukan
+ * seluruh upload.
+ */
+/** Fungsi sharp itu sendiri (default export) — yang bisa dipanggil. */
+import type sharpDefault from "sharp";
+type SharpFn = typeof sharpDefault;
+let sharpCache: SharpFn | null | undefined;
+let sharpLoaderOverride: (() => Promise<SharpFn | null>) | null = null;
+/** Seam tes: paksa loader sharp gagal/berhasil tanpa menyentuh node_modules. */
+export function __setSharpLoaderForTests(
+  fn: (() => Promise<SharpFn | null>) | null
+): void {
+  sharpLoaderOverride = fn;
+  sharpCache = undefined;
+}
+async function loadSharp(): Promise<SharpFn | null> {
+  if (sharpCache !== undefined) return sharpCache;
+  try {
+    if (sharpLoaderOverride) {
+      sharpCache = await sharpLoaderOverride();
+      return sharpCache;
+    }
+    const mod = await import("sharp");
+    sharpCache = (mod.default ?? mod) as unknown as SharpFn;
+  } catch {
+    // Biner natif tidak ada/rusak di server ini — gambar dilewati atau
+    // dipakai apa adanya (lihat compressMaterialImage), upload tetap jalan.
+    sharpCache = null;
+  }
+  return sharpCache;
+}
+
+type PdfParseCtor = new (opts: { data: Buffer }) => {
+  getText(): Promise<{ text?: string }>;
+  getImage(opts: {
+    imageDataUrl: boolean;
+    imageThreshold: number;
+  }): Promise<{
+    pages?: { pageNumber: number; images?: { name: string; dataUrl?: string }[] }[];
+  }>;
+  destroy(): Promise<void>;
+};
+let pdfParseCache: PdfParseCtor | null | undefined;
+async function loadPdfParse(): Promise<PdfParseCtor | null> {
+  if (pdfParseCache !== undefined) return pdfParseCache;
+  try {
+    const mod = await import("pdf-parse");
+    pdfParseCache = ((mod as unknown as { PDFParse?: PdfParseCtor }).PDFParse ??
+      (mod as unknown as { default?: PdfParseCtor }).default ??
+      null) as PdfParseCtor | null;
+  } catch {
+    pdfParseCache = null;
+  }
+  return pdfParseCache;
+}
 
 export interface MaterialImage {
   /** Nama gambar di dalam file, mis. "image1.png" atau "halaman 2 — gambar 1". */
@@ -80,16 +143,51 @@ function cleanText(raw: string): string {
   );
 }
 
-/** Jalankan janji dengan batas waktu; bila lewat, kembalikan nilai cadangan. */
+/**
+ * Jalankan janji dengan batas waktu; bila lewat, kembalikan nilai cadangan.
+ * Penolakan yang datang TERLAMBAT (setelah timeout) ikut ditelan, supaya
+ * tidak menjadi unhandled rejection yang mematikan fungsi serverless.
+ */
 async function withTimeout<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
+    const safe = p.then(
+      (v) => v,
+      () => fallback
+    );
     return await Promise.race([
-      p,
+      safe,
       new Promise<T>((resolve) => {
         timer = setTimeout(() => resolve(fallback), ms);
       }),
     ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+const TEXT_TIMEOUT = Symbol("text-timeout");
+/**
+ * Seperti withTimeout, tapi bila lewat batas waktu MELEMPAR pesan yang jelas.
+ * Penolakan diubah jadi nilai (bukan dilempar di rantai janji), supaya
+ * penolakan yang datang TERLAMBAT tidak menjadi unhandled rejection.
+ */
+async function withTimeoutOrThrow<T>(p: Promise<T>, ms: number, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const safe = p.then(
+      (v) => ({ ok: true as const, value: v }),
+      (e: unknown) => ({ ok: false as const, error: e })
+    );
+    const res = await Promise.race([
+      safe,
+      new Promise<typeof TEXT_TIMEOUT>((resolve) => {
+        timer = setTimeout(() => resolve(TEXT_TIMEOUT), ms);
+      }),
+    ]);
+    if (res === TEXT_TIMEOUT) throw new Error(message);
+    if (!res.ok) throw res.error;
+    return res.value;
   } finally {
     if (timer) clearTimeout(timer);
   }
@@ -114,19 +212,36 @@ export async function compressMaterialImage(
   const m = /^data:image\/[a-zA-Z+]+;base64,(.+)$/.exec(dataUrl ?? "");
   if (!m) return null;
   const input = Buffer.from(m[1], "base64");
+  // Jangan biarkan satu gambar raksasa memakan memori fungsi serverless.
+  if (input.length > 12 * 1024 * 1024) return null;
+  const sharpLib = await loadSharp();
+  if (!sharpLib) {
+    // sharp tidak tersedia di server ini (biner natif gagal dimuat):
+    // pakai gambar apa adanya bila muat di batas kolom; kalau tidak,
+    // lewati gambarnya — upload TIDAK boleh gagal karena ini.
+    if (dataUrl.length <= MAX_IMAGE_LENGTH) {
+      return { dataUrl, width: 0, height: 0 };
+    }
+    return null;
+  }
   for (const [width, quality] of [
     [maxWidth, 72],
     [600, 60],
   ] as const) {
     try {
-      const out = await sharp(input)
-        .resize({ width, withoutEnlargement: true })
-        .jpeg({ quality, mozjpeg: true })
-        .toBuffer();
+      const out = await withTimeout(
+        sharpLib(input)
+          .resize({ width, withoutEnlargement: true })
+          .jpeg({ quality, mozjpeg: true })
+          .toBuffer(),
+        5000,
+        null
+      );
+      if (!out) continue; // timeout atau gagal — coba ukuran berikutnya.
       const url = `data:image/jpeg;base64,${out.toString("base64")}`;
       if (url.length <= MAX_IMAGE_LENGTH) {
-        const meta = await sharp(out).metadata();
-        return { dataUrl: url, width: meta.width ?? width, height: meta.height ?? 0 };
+        const meta = await withTimeout(sharpLib(out).metadata(), 3000, null);
+        return { dataUrl: url, width: meta?.width ?? width, height: meta?.height ?? 0 };
       }
     } catch {
       // Lanjut ke percobaan berikutnya / fallback di bawah.
@@ -176,73 +291,106 @@ async function parsePdf(
   buffer: Buffer,
   fileName: string
 ): Promise<MaterialParseResult> {
-  const parser = new PDFParse({ data: buffer });
+  // Pustaka PDF dimuat malas: bila gagal dimuat di server ini, lempar
+  // pesan yang jelas (route mengubahnya jadi JSON 400) — bukan 500.
+  const PdfParseCtor = await loadPdfParse();
+  if (!PdfParseCtor) {
+    throw new Error(
+      "Pustaka pembaca PDF tidak dapat dimuat di server. Coba upload ulang; bila tetap gagal, hubungi admin."
+    );
+  }
+  const parser = new PdfParseCtor({ data: buffer });
   try {
-    const textRes = await parser.getText();
+    // getText SEBELUMNYA tanpa batas waktu: PDF yang lambat/dibuat aneh
+    // bisa menggantung fungsi sampai Vercel mematikannya. Batas 20 detik
+    // (masih jauh di bawah maxDuration 60) — lewat dari itu, gagal
+    // dengan pesan jelas, bukan digantung platform.
+    const textRes = await withTimeoutOrThrow(
+      parser.getText(),
+      20_000,
+      "File PDF terlalu lama dibaca (lebih dari 20 detik). Coba PDF yang lebih kecil atau lebih sederhana."
+    );
     const text = cleanText(textRes.text ?? "");
     // Gambar: lewati yang sangat kecil (ikon/logo < 32 px) supaya yang
     // terlampir hanya gambar isi, bukan ornamen.
     //
-    // PELAJARAN DARI ERROR 500 LIVE (2026-12-10): ekstraksi gambar PDF
-    // bisa SANGAT lambat — PDF 10 halaman berisi foto 1 MB/halaman butuh
-    // ~9 detik hanya untuk getImage di mesin lokal (padahal gambarnya
-    // lalu dibuang karena melebihi MAX_IMAGE_LENGTH). Route upload TIDAK
-    // punya maxDuration, jadi di Vercel (batas default 15 detik) cold
-    // start + parsing seperti itu mudah melewati batas dan fungsi
-    // dimatikan platform menjadi HTTP 500. Karena itu ekstraksi gambar
-    // dibatasi 6 detik: bila lewat, upload tetap berhasil dengan teks,
-    // gambar dilaporkan dilewati — bukan gagal total.
+    // SELURUH bagian gambar dibungkus try/catch sendiri: APAPUN yang
+    // gagal di sini (getImage melempar, sharp rusak, gambar korup)
+    // TIDAK BOLEH menggagalkan upload — teks tetap jalan, gambar
+    // dilaporkan dilewati. Ini inti perbaikan "bulletproof" 2026-12-10:
+    // sebelumnya satu gambar bermasalah bisa meruntuhkan seluruh upload.
     let images: MaterialImage[] = [];
     let imageNote: string | undefined;
-    const imgRes = await withTimeout(
-      parser
-        .getImage({ imageDataUrl: true, imageThreshold: 32 })
-        .catch(() => null),
-      MAX_IMAGE_EXTRACT_MS,
-      null
-    );
-    if (imgRes === null) {
-      // null = gagal ATAU kehabisan waktu. Bedakan lewat waktu: bila
-      // getImage masih berjalan saat timeout, withTimeout mengembalikan
-      // null yang sama — keduanya diperlakukan sama: teks tetap jalan.
-      imageNote =
-        "Gambar di dalam PDF tidak diekstrak (terlalu besar/lama) — teks bahan tetap bisa dipakai.";
-      images = [];
-    } else {
-      // Gambar yang sama sering dipakai ulang di banyak halaman (logo,
-      // kop, gambar yang sama diulang) — buang duplikat berdasarkan hash
-      // isi gambar supaya tidak menyimpan gambar yang sama berkali-kali.
-      const seen = new Set<string>();
-      let dropped = 0;
-      for (const page of imgRes.pages ?? []) {
-        for (const img of page.images ?? []) {
-          if (!img.dataUrl) continue;
-          const hash = createHash("sha256").update(img.dataUrl).digest("hex");
-          if (seen.has(hash)) continue;
-          seen.add(hash);
-          // Kecilkan ke ukuran HP (maks. lebar 800 px, JPEG) — gambar
-          // asli dari pdf-parse berupa PNG yang sangat besar.
-          const small = await compressMaterialImage(img.dataUrl);
-          if (!small) {
-            dropped++;
-            continue;
+    try {
+      const imgRes = await withTimeout(
+        parser
+          .getImage({ imageDataUrl: true, imageThreshold: 32 })
+          .catch(() => null),
+        MAX_IMAGE_EXTRACT_MS,
+        null
+      );
+      if (imgRes === null) {
+        imageNote =
+          "Gambar di dalam PDF tidak diekstrak (terlalu besar/lama) — teks bahan tetap bisa dipakai.";
+        images = [];
+      } else {
+        // Gambar yang sama sering dipakai ulang di banyak halaman (logo,
+        // kop, gambar yang sama diulang) — buang duplikat berdasarkan hash
+        // isi gambar supaya tidak menyimpan gambar yang sama berkali-kali.
+        const seen = new Set<string>();
+        let dropped = 0;
+        // Batas waktu TOTAL untuk mengecilkan gambar: 8 detik. Lewat dari
+        // itu, berhenti — gambar yang sudah jadi tetap dipakai, sisanya
+        // dilaporkan dilewati. (Sebelumnya perulangan ini tanpa batas dan
+        // 10 gambar besar bisa menghabiskan sisa waktu fungsi.)
+        const imgStart = Date.now();
+        let timedOut = false;
+        outer: for (const page of imgRes.pages ?? []) {
+          for (const img of page.images ?? []) {
+            if (Date.now() - imgStart > 8_000) {
+              timedOut = true;
+              break outer;
+            }
+            if (!img.dataUrl) continue;
+            const hash = createHash("sha256").update(img.dataUrl).digest("hex");
+            if (seen.has(hash)) continue;
+            seen.add(hash);
+            // Kecilkan ke ukuran HP (maks. lebar 800 px, JPEG) — gambar
+            // asli dari pdf-parse berupa PNG yang sangat besar. Satu
+            // gambar gagal TIDAK boleh meruntuhkan yang lain.
+            let small: Awaited<ReturnType<typeof compressMaterialImage>> = null;
+            try {
+              small = await compressMaterialImage(img.dataUrl);
+            } catch {
+              small = null;
+            }
+            if (!small) {
+              dropped++;
+              continue;
+            }
+            images.push({
+              name: `Halaman ${page.pageNumber} — ${img.name}`,
+              dataUrl: small.dataUrl,
+              width: small.width,
+              height: small.height,
+              page: page.pageNumber,
+            });
+            if (images.length >= MAX_MATERIAL_IMAGES) break outer;
           }
-          images.push({
-            name: `Halaman ${page.pageNumber} — ${img.name}`,
-            dataUrl: small.dataUrl,
-            width: small.width,
-            height: small.height,
-            page: page.pageNumber,
-          });
-          if (images.length >= MAX_MATERIAL_IMAGES) break;
         }
-        if (images.length >= MAX_MATERIAL_IMAGES) break;
+        if (timedOut) {
+          imageNote =
+            "Sebagian gambar di PDF dilewati karena terlalu lama diproses — teks bahan dan gambar yang sudah jadi tetap bisa dipakai.";
+        } else if (dropped > 0 && images.length === 0) {
+          imageNote = `${dropped} gambar di PDF terlalu besar untuk disimpan, jadi tidak dilampirkan.`;
+        } else if (dropped > 0) {
+          imageNote = `${dropped} gambar di PDF terlalu besar untuk disimpan dan dilewati.`;
+        }
       }
-      if (dropped > 0 && images.length === 0) {
-        imageNote = `${dropped} gambar di PDF terlalu besar untuk disimpan, jadi tidak dilampirkan.`;
-      } else if (dropped > 0) {
-        imageNote = `${dropped} gambar di PDF terlalu besar untuk disimpan dan dilewati.`;
-      }
+    } catch {
+      images = [];
+      imageNote =
+        "Gambar di dalam PDF tidak dapat diekstrak — teks bahan tetap bisa dipakai.";
     }
     const t = truncateText(text);
     return {
@@ -268,21 +416,39 @@ async function parseDocx(
   // menjadi data URL dan dikumpulkan, supaya bisa dilampirkan ke draf.
   // Gambar juga dikecilkan ke ukuran HP (lihat compressMaterialImage).
   const convertImage = mammoth.images.imgElement(async (image) => {
-    const base64 = await image.read("base64");
-    const dataUrl = `data:${image.contentType};base64,${base64}`;
-    if (images.length < MAX_MATERIAL_IMAGES) {
-      const small = await compressMaterialImage(dataUrl);
-      if (small) {
-        images.push({ name: `Gambar ${images.length + 1}`, dataUrl: small.dataUrl, width: small.width, height: small.height });
-      } else if (dataUrl.length <= MAX_IMAGE_LENGTH) {
-        images.push({ name: `Gambar ${images.length + 1}`, dataUrl });
+    // Satu gambar DOCX yang rusak TIDAK boleh meruntuhkan seluruh konversi.
+    try {
+      const base64 = await image.read("base64");
+      const dataUrl = `data:${image.contentType};base64,${base64}`;
+      if (images.length < MAX_MATERIAL_IMAGES) {
+        const small = await compressMaterialImage(dataUrl);
+        if (small) {
+          images.push({ name: `Gambar ${images.length + 1}`, dataUrl: small.dataUrl, width: small.width, height: small.height });
+        } else if (dataUrl.length <= MAX_IMAGE_LENGTH) {
+          images.push({ name: `Gambar ${images.length + 1}`, dataUrl });
+        }
       }
+      return { src: dataUrl };
+    } catch {
+      return { src: "" };
     }
-    return { src: dataUrl };
   });
-  await mammoth.convertToHtml({ buffer }, { convertImage });
-  const raw = await mammoth.extractRawText({ buffer });
-  const text = cleanText(raw.value ?? "");
+  // convertToHtml boleh gagal (DOCX aneh) — teks mentah tetap dicoba.
+  try {
+    await mammoth.convertToHtml({ buffer }, { convertImage });
+  } catch {
+    // Abaikan: extractRawText di bawah tetap jalan.
+  }
+  let rawText = "";
+  try {
+    const raw = await mammoth.extractRawText({ buffer });
+    rawText = raw.value ?? "";
+  } catch {
+    throw new Error(
+      "File Word ini tidak dapat dibaca. Coba buka di Word lalu simpan ulang sebagai .docx baru."
+    );
+  }
+  const text = cleanText(rawText);
   const t = truncateText(text);
   return { fileName, kind: "docx", text: t.text, truncated: t.truncated, images };
 }
@@ -310,6 +476,9 @@ export async function parseMaterialFile(
   } catch (e) {
     // Terjemahkan pesan mentah pustaka PDF ke bahasa Indonesia yang bisa
     // ditindaklanjuti — jangan biarkan "No password given" mentah ke layar.
+    // Pesan yang TIDAK dikenali dipetakan ke pesan umum yang jelas, dan
+    // pesan aslinya dicatat ke log server (langkah + pesan, tanpa isi file)
+    // supaya penyebab sebenarnya bisa dibaca di Vercel Runtime Logs.
     const msg = e instanceof Error ? e.message : "";
     if (/password/i.test(msg)) {
       throw new Error(
@@ -321,7 +490,10 @@ export async function parseMaterialFile(
         "File PDF ini rusak atau tidak bisa dibaca. Coba buka di penampil PDF lalu simpan ulang sebagai PDF baru."
       );
     }
-    throw e;
+    console.error("[material-parse] langkah=parse kind=" + kind, msg || "(tanpa pesan)");
+    throw new Error(
+      "File ini tidak dapat dibaca. Coba buka di penampil PDF/Word lalu simpan ulang sebagai file baru, kemudian upload lagi."
+    );
   }
   if (!result.text && result.images.length === 0) {
     throw new Error(
