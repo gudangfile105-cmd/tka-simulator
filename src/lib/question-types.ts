@@ -45,6 +45,23 @@ export function isQuestionType(v: unknown): v is QuestionType {
   return typeof v === "string" && (QUESTION_TYPES as { value: string }[]).some((x) => x.value === v);
 }
 
+/**
+ * Tata letak gambar soal (2026-12-10, permintaan Este): "di atas soal"
+ * atau "di bawah soal". Kolom questions.image_position, bawaan "below"
+ * (tampilan lama). Soal lama tanpa kolom -> "below", tidak pernah crash.
+ */
+export type ImagePosition = "above" | "below";
+export const IMAGE_POSITIONS: { value: ImagePosition; label: string }[] = [
+  { value: "above", label: "Di atas soal" },
+  { value: "below", label: "Di bawah soal" },
+];
+export function isImagePosition(v: unknown): v is ImagePosition {
+  return v === "above" || v === "below";
+}
+export function imagePositionLabel(v: unknown): string {
+  return v === "above" ? "Di atas soal" : "Di bawah soal";
+}
+
 /** Batas gambar soal: data URL / URL maks 600.000 karakter (~375 KB biner). */
 export const MAX_IMAGE_LENGTH = 600_000;
 export function isValidImageUrl(v: unknown): v is string {
@@ -82,6 +99,8 @@ export interface DraftQuestion {
   weight: number;
   image_url?: string;
   image_caption?: string;
+  /** Tata letak gambar: "above" = di atas teks soal, "below" = di bawahnya. */
+  image_position?: ImagePosition;
   /**
    * Indeks gambar bahan (0 = Gambar 1) yang dipakai soal ini, bila AI
    * mengaitkannya dari daftar gambar per halaman. Dipetakan ke
@@ -124,8 +143,14 @@ function asBooleanArray(v: unknown): boolean[] | null {
   }
   return out;
 }
-function imageFields(d: Record<string, unknown>): { image_url?: string; image_caption?: string; image_index?: number | null } | { error: string } {
-  const out: { image_url?: string; image_caption?: string; image_index?: number | null } = {};
+function imageFields(d: Record<string, unknown>): { image_url?: string; image_caption?: string; image_index?: number | null; image_position: ImagePosition } | { error: string } {
+  const out: { image_url?: string; image_caption?: string; image_index?: number | null; image_position: ImagePosition } = { image_position: "below" };
+  // Tata letak gambar: hanya "above"/"below" yang diterima; nilai lain
+  // (termasuk dari draf lama) jatuh ke "below" supaya tidak pernah error.
+  if (d.image_position !== undefined && d.image_position !== null && d.image_position !== "") {
+    if (!isImagePosition(d.image_position)) return { error: "Tata letak gambar harus \"Di atas soal\" atau \"Di bawah soal\"." };
+    out.image_position = d.image_position;
+  }
   const raw = d.image_url ?? d.image;
   if (raw !== undefined && raw !== null && raw !== "") {
     if (!isValidImageUrl(raw)) return { error: "Gambar soal harus berupa URL http(s) atau data:image, maks. 600.000 karakter." };
@@ -274,16 +299,18 @@ export interface QuestionRowData {
   answer: Record<string, unknown> | null;
   image_url?: string | null;
   image_caption?: string | null;
+  image_position?: ImagePosition;
   explanation?: string;
 }
 
 export function draftToRow(draft: DraftQuestion): QuestionRowData {
   const explanation = draft.explanation ?? "";
+  const image_position: ImagePosition = isImagePosition(draft.image_position) ? draft.image_position : "below";
   switch (draft.type) {
     case "pilihan_ganda":
-      return { type: draft.type, question_text: draft.question_text, options: draft.options, correct_index: draft.correct_index ?? 0, answer: null, image_url: draft.image_url ?? null, image_caption: draft.image_caption ?? null, explanation };
+      return { type: draft.type, question_text: draft.question_text, options: draft.options, correct_index: draft.correct_index ?? 0, answer: null, image_url: draft.image_url ?? null, image_caption: draft.image_caption ?? null, image_position, explanation };
     case "pilihan_ganda_kompleks":
-      return { type: draft.type, question_text: draft.question_text, options: draft.options, correct_index: draft.correct_indexes?.[0] ?? 0, answer: { correct_indexes: draft.correct_indexes ?? [] }, image_url: draft.image_url ?? null, image_caption: draft.image_caption ?? null, explanation };
+      return { type: draft.type, question_text: draft.question_text, options: draft.options, correct_index: draft.correct_indexes?.[0] ?? 0, answer: { correct_indexes: draft.correct_indexes ?? [] }, image_url: draft.image_url ?? null, image_caption: draft.image_caption ?? null, image_position, explanation };
     case "pgk_kategori":
       return {
         type: draft.type,
@@ -293,6 +320,7 @@ export function draftToRow(draft: DraftQuestion): QuestionRowData {
         answer: { category_pair: draft.category_pair ?? "benar_salah", correct_values: draft.correct_values ?? [] },
         image_url: draft.image_url ?? null,
         image_caption: draft.image_caption ?? null,
+        image_position,
         explanation,
       };
   }
@@ -314,6 +342,7 @@ export function rowToDraft(row: {
   weight?: number | string;
   image_url?: string | null;
   image_caption?: string | null;
+  image_position?: string | null;
   explanation?: string | null;
 }): DraftQuestion | null {
   if (row.type === "menjodohkan") return null;
@@ -322,7 +351,9 @@ export function rowToDraft(row: {
   const options = Array.isArray(row.options) ? row.options : [];
   const answer = row.answer ?? {};
   const weight = Number(row.weight) || 1;
-  const img: { image_url?: string; image_caption?: string } = {};
+  const img: { image_url?: string; image_caption?: string; image_position: ImagePosition } = {
+    image_position: isImagePosition(row.image_position) ? row.image_position : "below",
+  };
   if (row.image_url) img.image_url = row.image_url;
   if (row.image_caption) img.image_caption = row.image_caption;
   // Soal lama tidak punya kolom/nilai pembahasan -> "".

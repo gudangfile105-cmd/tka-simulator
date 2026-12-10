@@ -183,20 +183,57 @@ export async function POST(req: Request) {
     }
   }
 
-  const qs = await query<{
-    id: number;
-    type: string;
-    question_text: string;
-    options: string[];
-    weight: number;
-    image_url: string | null;
-    image_caption: string | null;
-    answer: Record<string, unknown> | null;
-  }>(
-    `SELECT id, type, question_text, options, weight, image_url, image_caption, answer
-     FROM questions WHERE package_id = $1 ORDER BY sort_order, id`,
-    [schedule.package_id]
-  );
+  // Posisi gambar ikut dikirim; bila kolom image_position belum ada
+  // (migrasi belum dijalankan), pakai "below" supaya ujian tetap jalan.
+  let qs: {
+    rows: {
+      id: number;
+      type: string;
+      question_text: string;
+      options: string[];
+      weight: number;
+      image_url: string | null;
+      image_caption: string | null;
+      image_position?: string;
+      answer: Record<string, unknown> | null;
+    }[];
+  };
+  try {
+    qs = await query<{
+      id: number;
+      type: string;
+      question_text: string;
+      options: string[];
+      weight: number;
+      image_url: string | null;
+      image_caption: string | null;
+      image_position?: string;
+      answer: Record<string, unknown> | null;
+    }>(
+      `SELECT id, type, question_text, options, weight, image_url, image_caption,
+              COALESCE(image_position, 'below') AS image_position, answer
+       FROM questions WHERE package_id = $1 ORDER BY sort_order, id`,
+      [schedule.package_id]
+    );
+  } catch (e) {
+    if (!(e instanceof Error) || !/image_position/.test(e.message)) throw e;
+    qs = await query<{
+      id: number;
+      type: string;
+      question_text: string;
+      options: string[];
+      weight: number;
+      image_url: string | null;
+      image_caption: string | null;
+      image_position?: string;
+      answer: Record<string, unknown> | null;
+    }>(
+      `SELECT id, type, question_text, options, weight, image_url, image_caption, answer
+       FROM questions WHERE package_id = $1 ORDER BY sort_order, id`,
+      [schedule.package_id]
+    );
+    qs.rows = qs.rows.map((q) => ({ ...q, image_position: "below" }));
+  }
   const endsAt = new Date(startedAt.getTime() + respDuration * 60 * 1000);
   return NextResponse.json({
     attemptId,
@@ -220,6 +257,7 @@ export async function POST(req: Request) {
             weight: q.weight,
             image_url: q.image_url,
             image_caption: q.image_caption,
+            image_position: q.image_position ?? "below",
             category_pair: "benar_salah",
           };
         }
@@ -232,6 +270,7 @@ export async function POST(req: Request) {
           weight: q.weight,
           image_url: q.image_url,
           image_caption: q.image_caption,
+          image_position: q.image_position ?? "below",
           category_pair:
             typeof answer.category_pair === "string" ? answer.category_pair : undefined,
         };

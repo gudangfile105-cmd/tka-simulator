@@ -8,6 +8,7 @@ import { attachMaterialImages } from "@/lib/material-images";
 import { MAX_MATERIAL_FILE_BYTES } from "@/lib/material-limits";
 import {
   DIFFICULTIES,
+  IMAGE_POSITIONS,
   QUESTION_TYPES,
   categoryLabels,
   rowToDraft,
@@ -15,6 +16,7 @@ import {
   validateDraft,
   type Difficulty,
   type DraftQuestion,
+  type ImagePosition,
   type QuestionType,
 } from "@/lib/question-types";
 import {
@@ -50,6 +52,8 @@ interface Question {
   weight: number;
   image_url: string | null;
   image_caption?: string | null;
+  /** Tata letak gambar: "above" = di atas soal, "below" = di bawah soal. */
+  image_position?: string | null;
   type: string;
   answer: Record<string, unknown> | null;
   /** Pembahasan dari admin/AI ("" = soal lama, tampil "—"). */
@@ -87,7 +91,10 @@ export default function BankSoalPage() {
   const [qImageCaption, setQImageCaption] = useState("");
   const [qWeight, setQWeight] = useState(1);
   const [qImage, setQImage] = useState("");
+  const [qImagePosition, setQImagePosition] = useState<ImagePosition>("below");
   const [qExplanation, setQExplanation] = useState("");
+  // Generate Pembahasan (AI) untuk soal manual yang sedang diisi.
+  const [qExpBusy, setQExpBusy] = useState(false);
   const [editQId, setEditQId] = useState<number | null>(null);
   const [editQNum, setEditQNum] = useState<number | null>(null);
   // Peran akun yang login — akun guru/sekolah (2026-12-10) hanya melihat
@@ -170,6 +177,7 @@ export default function BankSoalPage() {
     setQImageCaption("");
     setQWeight(1);
     setQImage("");
+    setQImagePosition("below");
     setQExplanation("");
     setEditQId(null);
     setEditQNum(null);
@@ -197,6 +205,9 @@ export default function BankSoalPage() {
     setQImageCaption(q.image_caption ?? "");
     setQWeight(Number(q.weight));
     setQImage(q.image_url ?? "");
+    setQImagePosition(
+      q.image_position === "above" ? "above" : "below"
+    );
     setQExplanation(d.explanation ?? q.explanation ?? "");
     setErr("");
     setMsg("");
@@ -205,7 +216,7 @@ export default function BankSoalPage() {
   }
 
   function buildDraft(): DraftQuestion {
-    const base = { question_text: qText, weight: qWeight, image_url: qImage || undefined, image_caption: qImageCaption || undefined, explanation: qExplanation.trim() || undefined };
+    const base = { question_text: qText, weight: qWeight, image_url: qImage || undefined, image_caption: qImageCaption || undefined, image_position: qImagePosition, explanation: qExplanation.trim() || undefined };
     switch (qType) {
       case "pilihan_ganda":
         return {
@@ -246,7 +257,7 @@ export default function BankSoalPage() {
       setErr(v.error);
       return;
     }
-    const payload = { ...v.draft, image_url: qImage, image_caption: qImageCaption };
+    const payload = { ...v.draft, image_url: qImage, image_caption: qImageCaption, image_position: qImagePosition };
     try {
       if (editQId) {
         await api(`/api/questions/${editQId}`, {
@@ -268,6 +279,52 @@ export default function BankSoalPage() {
       // layar tetap di soal itu dan kunci yang baru langsung terlihat.
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Gagal menyimpan soal.");
+    }
+  }
+
+  /**
+   * Generate Pembahasan (AI) untuk soal manual yang sedang diisi.
+   * Soal + kunci jawaban dikirim ke /api/ai-generate/explanation; hasil
+   * mengisi kolom Pembahasan (bisa diubah lagi sebelum disimpan).
+   * Bila pembahasan sudah ada, minta konfirmasi dulu supaya tidak
+   * tertimpa diam-diam. Tidak butuh bahan upload.
+   */
+  async function generateExplanationForManual() {
+    setErr("");
+    setMsg("");
+    const v = validateDraft(buildDraft());
+    if (!v.ok) {
+      setErr(`Isi soal dan kunci jawaban dulu: ${v.error}`);
+      return;
+    }
+    if (qExplanation.trim()) {
+      if (
+        !confirm(
+          "Pembahasan sudah ada. Ganti dengan hasil generate AI?"
+        )
+      ) {
+        return;
+      }
+    }
+    setQExpBusy(true);
+    try {
+      const d = await api<{ explanation: string }>(
+        "/api/ai-generate/explanation",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            ...v.draft,
+            subject: selected?.subject ?? "",
+          }),
+        },
+        "membuat pembahasan"
+      );
+      setQExplanation(d.explanation);
+      setMsg("Pembahasan berhasil dibuat AI — periksa dan ubah bila perlu, lalu simpan soal.");
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Gagal membuat pembahasan.");
+    } finally {
+      setQExpBusy(false);
     }
   }
 
@@ -309,8 +366,16 @@ export default function BankSoalPage() {
       <h3>
         {editQId
           ? `Ubah Soal${editQNum ? ` #${editQNum}` : ""}`
-          : "Tambah Soal"}
+          : "Tambah Soal Manual"}
       </h3>
+      {!editQId && (
+        <p className="hint">
+          Isi soal satu per satu di sini — jalur manual ini yang paling
+          bisa diandalkan bila hasil ekstrak PDF berantakan atau nomornya
+          tidak sesuai. Pilih jenis soal, isi pilihan + kunci, tempel URL
+          gambar bila ada, lalu simpan ke paket ini.
+        </p>
+      )}
       {editQId && (
         <p className="hint">
           Mengubah soal nomor {editQNum ?? ""} —{" "}
@@ -354,21 +419,6 @@ export default function BankSoalPage() {
           </p>
         )}
       </div>
-      <div className="form-row">
-        <label>Pembahasan (1-2 kalimat, level SD)</label>
-        <textarea
-          className="textarea"
-          rows={2}
-          value={qExplanation}
-          onChange={(e) => setQExplanation(e.target.value)}
-          placeholder="cth. Samakan penyebut menjadi 4, lalu jumlahkan pembilangnya."
-        />
-        <p className="hint" style={{ margin: "4px 0" }}>
-          Jelaskan mengapa kunci jawaban itu benar. Pembahasan tampil di
-          akun sekolah bersama kunci jawaban.
-        </p>
-      </div>
-
       {(qType === "pilihan_ganda" || qType === "pilihan_ganda_kompleks") && (
         <>
           {qOptions.map((o, idx) => (
@@ -498,6 +548,42 @@ export default function BankSoalPage() {
         </>
       )}
 
+      <div className="form-row">
+        <label>Pembahasan (1-2 kalimat, level SD)</label>
+        <textarea
+          className="textarea"
+          rows={2}
+          value={qExplanation}
+          onChange={(e) => setQExplanation(e.target.value)}
+          placeholder="cth. Samakan penyebut menjadi 4, lalu jumlahkan pembilangnya."
+        />
+        <p className="hint" style={{ margin: "4px 0" }}>
+          Jelaskan mengapa kunci jawaban itu benar. Pembahasan tampil di
+          akun sekolah bersama kunci jawaban.
+          {qExplanation.trim() && (
+            <>
+              {" "}Pratinjau: <MathText text={qExplanation} />
+            </>
+          )}
+        </p>
+        <div className="btn-row">
+          <button
+            type="button"
+            className="btn"
+            disabled={qExpBusy}
+            onClick={generateExplanationForManual}
+          >
+            {qExpBusy ? "AI sedang menulis pembahasan…" : "✨ Generate Pembahasan"}
+          </button>
+        </div>
+        <p className="hint" style={{ margin: "4px 0" }}>
+          Tombol ini meminta AI membuatkan pembahasan dari soal dan kunci
+          jawaban di atas — tanpa perlu upload bahan. Hasilnya bisa diubah
+          lagi sebelum soal disimpan. Bila pembahasan sudah ada, tombol ini
+          akan meminta konfirmasi dulu sebelum menggantinya.
+        </p>
+      </div>
+
       <div className="form-inline">
         <div className="form-row">
           <label>Bobot Soal</label>
@@ -516,8 +602,26 @@ export default function BankSoalPage() {
             className="input"
             value={qImage}
             onChange={(e) => setQImage(e.target.value)}
-            placeholder="https://…"
+            placeholder="https://… (cth. URL publik Supabase Storage)"
           />
+        </div>
+        <div className="form-row">
+          <label>Tata Letak Gambar</label>
+          <select
+            className="input"
+            value={qImagePosition}
+            onChange={(e) => setQImagePosition(e.target.value as ImagePosition)}
+          >
+            {IMAGE_POSITIONS.map((p) => (
+              <option key={p.value} value={p.value}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+          <p className="hint" style={{ margin: "4px 0" }}>
+            Gambar tampil di atas teks soal atau di bawah teks soal — di
+            daftar soal, di ujian siswa, dan di penilaian.
+          </p>
         </div>
         <div className="form-row">
           <label>Unggah Gambar (opsional, maks. 500 KB)</label>
@@ -547,7 +651,7 @@ export default function BankSoalPage() {
       </div>
       <div className="btn-row">
         <button className="btn btn-primary" type="submit">
-          {editQId ? "Simpan Perubahan" : "Tambah Soal"}
+          {editQId ? "Simpan Perubahan" : "Tambah Soal Manual"}
         </button>
         {editQId && (
           <button type="button" className="btn" onClick={resetQForm}>
@@ -754,6 +858,9 @@ export default function BankSoalPage() {
                   background: beingEdited ? "#fff7ed" : undefined,
                 }}
               >
+                {q.image_url && q.image_position === "above" && (
+                  <QuestionImage src={q.image_url} caption={q.image_caption} maxHeight={220} />
+                )}
                 <strong>
                   {i + 1}. <MathText text={q.question_text} />
                 </strong>{" "}
@@ -764,7 +871,7 @@ export default function BankSoalPage() {
                     Sedang diubah
                   </span>
                 )}
-                {q.image_url && (
+                {q.image_url && q.image_position !== "above" && (
                   <QuestionImage src={q.image_url} caption={q.image_caption} maxHeight={220} />
                 )}
                 {d.type === "pgk_kategori" && (
@@ -1635,6 +1742,9 @@ function DraftEditor({
           Buang
         </button>
       </div>
+      {draft.image_url && draft.image_position === "above" && (
+        <QuestionImage src={draft.image_url} caption={draft.image_caption} maxHeight={200} />
+      )}
       <textarea
         className="textarea mt"
         rows={2}
@@ -1794,9 +1904,23 @@ function DraftEditor({
           </select>
         )}
         <input className="input" value={draft.image_url ?? ""} onChange={(e) => onChange({ ...draft, image_url: e.target.value || undefined })} placeholder="atau tempel URL gambar https://…" />
-        {draft.image_url && (
+        {draft.image_url && draft.image_position !== "above" && (
           <QuestionImage src={draft.image_url} caption={draft.image_caption} maxHeight={200} />
         )}
+        <div className="form-row" style={{ marginTop: 6 }}>
+          <label>Tata Letak Gambar</label>
+          <select
+            className="input"
+            value={draft.image_position === "above" ? "above" : "below"}
+            onChange={(e) => onChange({ ...draft, image_position: e.target.value as ImagePosition })}
+          >
+            {IMAGE_POSITIONS.map((p) => (
+              <option key={p.value} value={p.value}>
+                {p.label}
+              </option>
+            ))}
+          </select>
+        </div>
         <div className="form-row" style={{ marginTop: 6 }}>
           <label>Keterangan Gambar (opsional)</label>
           <input className="input" value={draft.image_caption ?? ""} onChange={(e) => onChange({ ...draft, image_caption: e.target.value || undefined })} placeholder="cth. Gambar 1: Segitiga ABC" />

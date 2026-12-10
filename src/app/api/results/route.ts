@@ -64,21 +64,59 @@ export async function GET(req: Request) {
         { status: 403 }
       );
     }
-    const qs = await query<{
-      id: number;
-      type: string;
-      question_text: string;
-      options: string[];
-      correct_index: number;
-      answer: Record<string, unknown> | null;
-      weight: number;
-      image_url: string | null;
-      image_caption: string | null;
-    }>(
-      `SELECT id, type, question_text, options, correct_index, answer, weight, image_url, image_caption
-       FROM questions WHERE package_id = $1 ORDER BY sort_order, id`,
-      [pid]
-    );
+    // Posisi gambar ikut dikirim; bila kolom belum ada, pakai "below".
+    let qs: {
+      rows: {
+        id: number;
+        type: string;
+        question_text: string;
+        options: string[];
+        correct_index: number;
+        answer: Record<string, unknown> | null;
+        weight: number;
+        image_url: string | null;
+        image_caption: string | null;
+        image_position?: string;
+      }[];
+    };
+    try {
+      qs = await query<{
+        id: number;
+        type: string;
+        question_text: string;
+        options: string[];
+        correct_index: number;
+        answer: Record<string, unknown> | null;
+        weight: number;
+        image_url: string | null;
+        image_caption: string | null;
+        image_position?: string;
+      }>(
+        `SELECT id, type, question_text, options, correct_index, answer, weight, image_url, image_caption,
+                COALESCE(image_position, 'below') AS image_position
+         FROM questions WHERE package_id = $1 ORDER BY sort_order, id`,
+        [pid]
+      );
+    } catch (e) {
+      if (!(e instanceof Error) || !/image_position/.test(e.message)) throw e;
+      qs = await query<{
+        id: number;
+        type: string;
+        question_text: string;
+        options: string[];
+        correct_index: number;
+        answer: Record<string, unknown> | null;
+        weight: number;
+        image_url: string | null;
+        image_caption: string | null;
+        image_position?: string;
+      }>(
+        `SELECT id, type, question_text, options, correct_index, answer, weight, image_url, image_caption
+         FROM questions WHERE package_id = $1 ORDER BY sort_order, id`,
+        [pid]
+      );
+      qs.rows = qs.rows.map((q) => ({ ...q, image_position: "below" }));
+    }
     const attempts = await query<{ answers: Record<string, unknown> }>(
       `SELECT a.answers FROM attempts a
        JOIN schedules sc ON sc.id = a.schedule_id
@@ -109,6 +147,7 @@ export async function GET(req: Request) {
           weight: Number(q.weight),
           image_url: q.image_url,
           image_caption: q.image_caption,
+          image_position: q.image_position ?? "below",
           answered,
           correct,
           percent: answered === 0 ? null : Math.round((correct / answered) * 100),

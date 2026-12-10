@@ -28,6 +28,7 @@ interface AnalysisItem {
   weight: number;
   image_url?: string | null;
   image_caption?: string | null;
+  image_position?: string;
   answered: number;
   correct: number;
   percent: number | null;
@@ -194,8 +195,11 @@ export default function PenilaianPage() {
                   {analysis.items.map((it, i) => (
                     <tr key={it.id}>
                       <td className="wrap">
+                        {it.image_url && it.image_position === "above" && (
+                          <QuestionImage src={it.image_url} caption={it.image_caption} maxHeight={180} />
+                        )}
                         {i + 1}. <MathText text={it.question_text} />
-                        {it.image_url && (
+                        {it.image_url && it.image_position !== "above" && (
                           <QuestionImage src={it.image_url} caption={it.image_caption} maxHeight={180} />
                         )}
                       </td>

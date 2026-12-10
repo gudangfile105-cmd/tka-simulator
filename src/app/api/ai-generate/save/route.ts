@@ -97,13 +97,13 @@ export async function POST(req: Request) {
   let order = (max.rows[0]?.m ?? 0) + 1;
   for (const d of drafts) {
     const row = draftToRow(d);
-    // Pembahasan ikut tersimpan. Bila kolom explanation belum ada
-    // (migrasi-pembahasan-tka.sql belum dijalankan), simpan tanpa kolom
-    // itu supaya simpan tidak gagal total.
+    // Pembahasan + posisi gambar ikut tersimpan. Bila kolom belum ada
+    // (migrasi belum dijalankan), simpan tanpa kolom itu supaya simpan
+    // tidak gagal total.
     try {
       await query(
-        `INSERT INTO questions (package_id, question_text, options, correct_index, weight, image_url, sort_order, type, answer, explanation)
-         VALUES ($1, $2, $3, $4, $5, NULL, $6, $7, $8, $9)`,
+        `INSERT INTO questions (package_id, question_text, options, correct_index, weight, image_url, sort_order, type, answer, explanation, image_position)
+         VALUES ($1, $2, $3, $4, $5, NULL, $6, $7, $8, $9, $10)`,
         [
           packageId,
           row.question_text,
@@ -114,10 +114,11 @@ export async function POST(req: Request) {
           row.type,
           row.answer ? JSON.stringify(row.answer) : null,
           row.explanation ?? "",
+          row.image_position ?? "below",
         ]
       );
     } catch (e) {
-      if (!(e instanceof Error) || !/explanation/.test(e.message)) throw e;
+      if (!(e instanceof Error) || !/explanation|image_position/.test(e.message)) throw e;
       await query(
         `INSERT INTO questions (package_id, question_text, options, correct_index, weight, image_url, sort_order, type, answer)
          VALUES ($1, $2, $3, $4, $5, NULL, $6, $7, $8)`,

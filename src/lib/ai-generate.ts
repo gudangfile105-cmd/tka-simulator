@@ -16,10 +16,12 @@ import {
   MAX_GENERATE_PER_TYPE,
   DIFFICULTIES,
   isDifficulty,
+  categoryLabels,
   type Difficulty,
   type DraftQuestion,
   type QuestionType,
 } from "./question-types";
+import { normalizeMathText } from "./math-text";
 
 /** Diekspor ulang supaya route bisa mengimpor batas dan tingkat kesulitan dari satu tempat. */
 export { MAX_GENERATE_TOTAL, MAX_GENERATE_PER_TYPE, isDifficulty, DIFFICULTIES };
@@ -846,4 +848,147 @@ export async function generateDraftQuestions(
     quotaExhausted,
     incomplete,
   };
+}
+
+/**
+ * Generate Pembahasan untuk SATU soal manual (2026-12-10, permintaan
+ * Este): tombol "Generate Pembahasan" di bawah pilihan jawaban pada
+ * form Tambah Soal Manual. Tidak butuh bahan upload — cukup soal dan
+ * kuncinya. Mengembalikan pembahasan 1-2 kalimat level SD yang
+ * menjelaskan MENGAPA kunci jawaban itu benar (bukan mengulang kunci).
+ */
+export interface ExplanationInput {
+  question_text: string;
+  type: QuestionType;
+  options: string[];
+  correct_index?: number | null;
+  correct_indexes?: number[];
+  category_pair?: string;
+  correct_values?: boolean[];
+  subject?: string;
+}
+
+export function buildExplanationPrompt(input: ExplanationInput): string {
+  const letters = ["A", "B", "C", "D", "E", "F"];
+  const lines: string[] = [
+    "Kamu adalah guru SD yang menulis pembahasan soal TKA 2026 jenjang SD (Kelas VI).",
+    `Mata pelajaran: ${input.subject?.trim() || "TKA SD"}.`,
+    `Soal (${typeLabel(input.type)}): ${input.question_text}`,
+  ];
+  if (input.type === "pgk_kategori") {
+    const [first, second] = categoryLabels(input.category_pair);
+    input.options.forEach((o, i) => {
+      const v = (input.correct_values ?? [])[i];
+      lines.push(`Pernyataan ${i + 1}: ${o} — Kunci: ${v ? first : second}`);
+    });
+  } else if (input.type === "pilihan_ganda_kompleks") {
+    input.options.forEach((o, i) => {
+      const isKey = (input.correct_indexes ?? []).includes(i);
+      lines.push(`${letters[i]}. ${o}${isKey ? " (KUNCI)" : ""}`);
+    });
+  } else {
+    input.options.forEach((o, i) => {
+      const isKey = i === (input.correct_index ?? -1);
+      lines.push(`${letters[i]}. ${o}${isKey ? " (KUNCI)" : ""}`);
+    });
+  }
+  lines.push(
+    "Tulis pembahasan HANYA 1-2 kalimat, bahasa Indonesia sederhana level SD, yang menjelaskan LANGKAH atau ALASAN mengapa kunci jawaban itu benar (mis. cara menghitungnya atau aturan yang dipakai). Jangan mengulang soal, jangan menulis kunci saja tanpa alasan.",
+    "Pecahan ditulis dengan dua garis miring balik dalam JSON (contoh: \\\\frac{3}{4}), desimal memakai koma Indonesia (contoh: 15,6), perkalian ×, pembagian ÷, pengurangan −.",
+    "Jawab HANYA dengan JSON: {\"explanation\": \"...\"}"
+  );
+  return lines.join("\n");
+}
+
+/** Uraikan jawaban Gemini untuk pembahasan: JSON {"explanation": ...}
+ *  atau, bila model mengembalikan teks polos, pakai teks itu apa adanya. */
+export function parseExplanationResponse(data: unknown, rawText = ""): string {
+  let text = "";
+  try {
+    const parsed = extractJsonFromText(rawText || JSON.stringify(data));
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const v = (parsed as Record<string, unknown>).explanation;
+      if (typeof v === "string") text = v;
+    }
+  } catch {
+    // Bukan JSON — pakai teks mentah di bawah.
+  }
+  if (!text) {
+    text = rawText || (typeof data === "string" ? data : "");
+    // Buang pembungkus JSON bila ada ("explanation": "...").
+    const m = text.match(/"explanation"\s*:\s*"([\s\S]*?)"\s*[}\n]/);
+    if (m) text = m[1];
+    text = text.replace(/^\s*\{?\s*"explanation"\s*:\s*"?/, "").replace(/"?\s*\}?\s*$/, "");
+  }
+  const out = normalizeMathText(text.trim()).replace(/\\n/g, " ").trim();
+  if (!out) throw new Error("AI mengembalikan pembahasan kosong. Coba lagi.");
+  return out.slice(0, 1000);
+}
+
+export async function generateExplanation(
+  input: ExplanationInput,
+  opts: { fetchFn?: typeof fetch; queryFn?: QueryFn } = {}
+): Promise<string> {
+  const fetchFn = opts.fetchFn ?? fetch;
+  const { configured, key } = await resolveGeminiApiKey(opts.queryFn);
+  if (!configured || !key) {
+    throw new Error(
+      "Kunci API Gemini belum diatur. Atur di Data Sekolah & Pengguna → Pengaturan AI, atau hubungi admin."
+    );
+  }
+  const model = await resolveGeminiModel(opts.queryFn);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), GEMINI_TIMEOUT_MS);
+  let res: Response;
+  try {
+    res = await fetchFn(`${geminiUrlFor(model)}?key=${encodeURIComponent(key)}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: buildExplanationPrompt(input) }] }],
+        generationConfig: {
+          responseMimeType: "application/json",
+          maxOutputTokens: 1024,
+          ...(model.toLowerCase().includes("lite")
+            ? {}
+            : { thinkingConfig: { thinkingLevel: "low" } }),
+        },
+      }),
+      signal: controller.signal,
+    });
+  } catch (e) {
+    if ((e as Error)?.name === "AbortError") {
+      throw new Error("Permintaan ke AI kehabisan waktu. Coba lagi.");
+    }
+    throw new Error("Tidak dapat menghubungi layanan AI. Periksa koneksi internet lalu coba lagi.");
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!res.ok) {
+    const bodyText = await res.text().catch(() => "");
+    throw geminiHttpError(res.status, bodyText);
+  }
+  const rawText = await res.text().catch(() => "");
+  let data: unknown = null;
+  try {
+    data = JSON.parse(rawText) as unknown;
+  } catch {
+    data = null;
+  }
+  // Ambil teks jawaban model dari struktur Gemini, lalu uraikan.
+  let modelText = "";
+  try {
+    const d = data as Record<string, unknown> | null;
+    const candidates = d?.candidates as unknown[];
+    const parts = (candidates?.[0] as Record<string, unknown> | undefined)?.content as
+      | Record<string, unknown>
+      | undefined;
+    const partList = parts?.parts as unknown[];
+    modelText = Array.isArray(partList)
+      ? partList.map((p) => (p as Record<string, unknown>)?.text).filter((t): t is string => typeof t === "string").join("\n")
+      : "";
+  } catch {
+    modelText = "";
+  }
+  return parseExplanationResponse(data, modelText || rawText);
 }

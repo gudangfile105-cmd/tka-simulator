@@ -44,25 +44,27 @@ export async function GET(
     type: string;
     answer: Record<string, unknown> | null;
     explanation?: string;
+    image_position?: string;
   };
   let rows: QRow[];
   try {
     const r = await query<QRow>(
       `SELECT id, question_text, options, correct_index, weight, image_url, image_caption, sort_order,
-              type, answer, COALESCE(explanation, '') AS explanation
+              type, answer, COALESCE(explanation, '') AS explanation,
+              COALESCE(image_position, 'below') AS image_position
        FROM questions WHERE package_id = $1 ORDER BY sort_order, id`,
       [id]
     );
     rows = r.rows;
   } catch (e) {
-    if (!(e instanceof Error) || !/explanation/.test(e.message)) throw e;
+    if (!(e instanceof Error) || !/explanation|image_position/.test(e.message)) throw e;
     const r = await query<QRow>(
       `SELECT id, question_text, options, correct_index, weight, image_url, image_caption, sort_order,
               type, answer
        FROM questions WHERE package_id = $1 ORDER BY sort_order, id`,
       [id]
     );
-    rows = r.rows.map((q) => ({ ...q, explanation: "" }));
+    rows = r.rows.map((q) => ({ ...q, explanation: "", image_position: "below" }));
   }
   return NextResponse.json({ questions: rows });
 }
@@ -108,6 +110,7 @@ export async function POST(
     answer: Record<string, unknown> | null;
     image_url?: string | null;
     image_caption?: string | null;
+    image_position?: string;
     explanation?: string;
   };
   if (typeof body.type === "string" && body.type) {
@@ -142,11 +145,12 @@ export async function POST(
     [id]
   );
   const sortOrder = (max.rows[0]?.m ?? 0) + 1;
-  // Pembahasan ikut tersimpan; bila kolom belum ada, simpan tanpa kolom itu.
+  // Pembahasan + posisi gambar ikut tersimpan; bila kolom belum ada
+  // (migrasi belum dijalankan), simpan tanpa kolom itu.
   try {
     const r = await query<{ id: number }>(
-      `INSERT INTO questions (package_id, question_text, options, correct_index, weight, image_url, image_caption, sort_order, type, answer, explanation)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
+      `INSERT INTO questions (package_id, question_text, options, correct_index, weight, image_url, image_caption, sort_order, type, answer, explanation, image_position)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id`,
       [
         id,
         rowData.question_text,
@@ -159,11 +163,12 @@ export async function POST(
         rowData.type,
         rowData.answer ? JSON.stringify(rowData.answer) : null,
         rowData.explanation ?? "",
+        rowData.image_position ?? "below",
       ]
     );
     return NextResponse.json({ ok: true, id: r.rows[0].id });
   } catch (e) {
-    if (!(e instanceof Error) || !/explanation/.test(e.message)) throw e;
+    if (!(e instanceof Error) || !/explanation|image_position/.test(e.message)) throw e;
     const r = await query<{ id: number }>(
       `INSERT INTO questions (package_id, question_text, options, correct_index, weight, image_url, image_caption, sort_order, type, answer)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,

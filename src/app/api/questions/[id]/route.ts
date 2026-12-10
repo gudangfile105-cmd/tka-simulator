@@ -51,6 +51,7 @@ export async function PUT(
     answer: Record<string, unknown> | null;
     image_url?: string | null;
     image_caption?: string | null;
+    image_position?: string;
     explanation?: string;
   };
   if (typeof body.type === "string" && body.type) {
@@ -80,12 +81,13 @@ export async function PUT(
       answer: null,
     };
   }
-  // Pembahasan ikut tersimpan; bila kolom belum ada, simpan tanpa kolom itu.
+  // Pembahasan + posisi gambar ikut tersimpan; bila kolom belum ada,
+  // simpan tanpa kolom itu.
   try {
     await query(
       `UPDATE questions SET question_text = $1, options = $2, correct_index = $3,
        weight = $4, image_url = $5, image_caption = $6, type = $7, answer = $8,
-       explanation = $9 WHERE id = $10`,
+       explanation = $9, image_position = $10 WHERE id = $11`,
       [
         rowData.question_text,
         JSON.stringify(rowData.options),
@@ -96,11 +98,12 @@ export async function PUT(
         rowData.type,
         rowData.answer ? JSON.stringify(rowData.answer) : null,
         rowData.explanation ?? "",
+        rowData.image_position ?? "below",
         id,
       ]
     );
   } catch (e) {
-    if (!(e instanceof Error) || !/explanation/.test(e.message)) throw e;
+    if (!(e instanceof Error) || !/explanation|image_position/.test(e.message)) throw e;
     await query(
       `UPDATE questions SET question_text = $1, options = $2, correct_index = $3,
        weight = $4, image_url = $5, image_caption = $6, type = $7, answer = $8 WHERE id = $9`,

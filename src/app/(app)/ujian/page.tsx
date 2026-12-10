@@ -14,6 +14,7 @@ interface ExamQuestion {
   weight: number;
   image_url: string | null;
   image_caption?: string | null;
+  image_position?: string;
   category_pair?: string;
 }
 
@@ -387,10 +388,13 @@ export default function UjianPage() {
               Soal {current + 1} dari {exam.questions.length}{" "}
               <span className="badge badge-blue">Bobot {Number(q.weight)}</span>
             </h3>
+            {q.image_url && q.image_position === "above" && (
+              <QuestionImage src={q.image_url} caption={q.image_caption} maxHeight={300} />
+            )}
             <p style={{ fontSize: 16 }}>
               <MathText text={q.question_text} />
             </p>
-            {q.image_url && (
+            {q.image_url && q.image_position !== "above" && (
               <QuestionImage src={q.image_url} caption={q.image_caption} maxHeight={300} />
             )}
             {q.type === "pilihan_ganda_kompleks" && (
