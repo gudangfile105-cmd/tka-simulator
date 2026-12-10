@@ -3,6 +3,9 @@
 import { useEffect, useState } from "react";
 import { api, readJsonSafe } from "@/lib/client";
 import { MathText } from "@/lib/math-text-view";
+import { QuestionImage } from "@/components/QuestionImage";
+import { attachMaterialImages } from "@/lib/material-images";
+import { MAX_MATERIAL_FILE_BYTES } from "@/lib/material-limits";
 import {
   DIFFICULTIES,
   QUESTION_TYPES,
@@ -94,7 +97,7 @@ export default function BankSoalPage() {
 
   async function loadPackages() {
     try {
-      const d = await api<{ packages: PackageItem[] }>("/api/packages");
+      const d = await api<{ packages: PackageItem[] }>("/api/packages", {}, "memuat daftar paket");
       setPackages(d.packages);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Gagal memuat paket.");
@@ -104,7 +107,9 @@ export default function BankSoalPage() {
   async function loadQuestions(pkg: PackageItem) {
     try {
       const d = await api<{ questions: Question[] }>(
-        `/api/packages/${pkg.id}/questions`
+        `/api/packages/${pkg.id}/questions`,
+        {},
+        "memuat soal"
       );
       setQuestions(d.questions);
       setSelected(pkg);
@@ -536,7 +541,7 @@ export default function BankSoalPage() {
         </div>
         {qImage && (
           <div className="form-row">
-            <img src={qImage} alt="Pratinjau gambar soal" style={{ maxWidth: "100%", maxHeight: 220, borderRadius: 8 }} />
+            <QuestionImage src={qImage} caption={qImageCaption} maxHeight={220} alt="Pratinjau gambar soal" />
           </div>
         )}
       </div>
@@ -760,14 +765,7 @@ export default function BankSoalPage() {
                   </span>
                 )}
                 {q.image_url && (
-                  <div className="mt" style={{ textAlign: "center" }}>
-                    <img
-                      src={q.image_url}
-                      alt="Gambar soal"
-                      style={{ maxWidth: "100%", maxHeight: 220, borderRadius: 8 }}
-                    />
-                    {q.image_caption && <div className="hint">{q.image_caption}</div>}
-                  </div>
+                  <QuestionImage src={q.image_url} caption={q.image_caption} maxHeight={220} />
                 )}
                 {d.type === "pgk_kategori" && (
                   <div className="mt">
@@ -882,7 +880,10 @@ function AiGeneratorPanel({
   const [subject, setSubject] = useState<string>("Bahasa Indonesia");
   const [rombel, setRombel] = useState("");
   const [material, setMaterial] = useState("");
-  const [materialImages, setMaterialImages] = useState<{ name: string; dataUrl: string }[]>([]);
+  const [materialImages, setMaterialImages] = useState<{ name: string; dataUrl: string; page?: number }[]>([]);
+  // Teks per halaman PDF — dipakai sebagai konteks saat mengaitkan gambar
+  // ke soal (gambar di halaman berapa, teks apa di sekitarnya).
+  const [materialPageTexts, setMaterialPageTexts] = useState<{ page: number; text: string }[]>([]);
   const [materialFileName, setMaterialFileName] = useState("");
   const [materialTruncated, setMaterialTruncated] = useState(false);
   const [uploadBusy, setUploadBusy] = useState(false);
@@ -892,7 +893,7 @@ function AiGeneratorPanel({
   const [materialId, setMaterialId] = useState<number | null>(null);
   const [materialSaved, setMaterialSaved] = useState(false);
   const [savedMaterials, setSavedMaterials] = useState<
-    { id: number; fileName: string; kind: string; text: string; truncated: boolean; charCount: number; images: { name: string; dataUrl: string }[]; createdAt: string }[]
+    { id: number; fileName: string; kind: string; text: string; truncated: boolean; charCount: number; images: { name: string; dataUrl: string; page?: number }[]; createdAt: string }[]
   >([]);
   const [savedMaterialsNote, setSavedMaterialsNote] = useState("");
   const [difficulty, setDifficulty] = useState<Difficulty>("sedang");
@@ -953,9 +954,9 @@ function AiGeneratorPanel({
   async function loadSavedMaterials() {
     try {
       const d = await api<{
-        materials: { id: number; fileName: string; kind: string; text: string; truncated: boolean; charCount: number; images: { name: string; dataUrl: string }[]; createdAt: string }[];
+        materials: { id: number; fileName: string; kind: string; text: string; truncated: boolean; charCount: number; images: { name: string; dataUrl: string; page?: number }[]; createdAt: string }[];
         tableMissing?: boolean;
-      }>("/api/ai-generate/materials");
+      }>("/api/ai-generate/materials", {}, "memuat daftar bahan");
       setSavedMaterials(d.materials ?? []);
       setSavedMaterialsNote(
         d.tableMissing
@@ -989,8 +990,8 @@ function AiGeneratorPanel({
       if (!lower.endsWith(".pdf") && !lower.endsWith(".docx")) {
         throw new Error("Format file tidak didukung. Unggah bahan dalam format PDF atau Word (.docx).");
       }
-      if (file.size > 10 * 1024 * 1024) {
-        throw new Error("Ukuran file maksimal 10 MB.");
+      if (file.size > MAX_MATERIAL_FILE_BYTES) {
+        throw new Error("Ukuran file maksimal 4 MB (batas server).");
       }
       const form = new FormData();
       form.append("file", file);
@@ -1000,19 +1001,21 @@ function AiGeneratorPanel({
       // Vercel, sesi habis) sebelumnya melempar "Unexpected token '<'..."
       // yang tidak memberi tahu apa-apa.
       const { data: d, isJson, errorMessage } = await readJsonSafe<{
-        fileName: string; text: string; images?: { name: string; dataUrl: string }[];
+        fileName: string; text: string; images?: { name: string; dataUrl: string; page?: number }[];
+        imageNote?: string | null; pageTexts?: { page: number; text: string }[];
         truncated?: boolean; charCount?: number; materialId?: number | null;
         saved?: boolean; saveNote?: string | null; error?: string;
-      }>(r);
+      }>(r, "mengunggah bahan");
       if (!r.ok) {
         if (isJson && d?.error) throw new Error(d.error);
-        throw new Error(errorMessage ?? "Gagal membaca file bahan.");
+        throw new Error(errorMessage ?? "Gagal mengunggah bahan.");
       }
       if (!isJson || !d) {
-        throw new Error(errorMessage ?? "Server mengembalikan data yang tidak dikenali.");
+        throw new Error(errorMessage ?? "Gagal mengunggah bahan: server mengembalikan data yang tidak dikenali.");
       }
       setMaterial(d.text);
       setMaterialImages(d.images ?? []);
+      setMaterialPageTexts(d.pageTexts ?? []);
       setMaterialFileName(d.fileName);
       setMaterialTruncated(Boolean(d.truncated));
       setMaterialId(d.materialId ?? null);
@@ -1020,12 +1023,13 @@ function AiGeneratorPanel({
       setMsg(
         (d.saved
           ? `✓ Bahan tersimpan: "${d.fileName}", ${d.charCount} karakter teks` +
-            (d.images?.length ? `, ${d.images.length} gambar terdeteksi.` : ", tanpa gambar.") +
+            (d.images?.length ? `, ${d.images.length} gambar terdeteksi (sudah dikecilkan untuk HP).` : ", tanpa gambar.") +
             (d.truncated ? " Teks dipotong ke batas prompt." : "") +
             " Klik \"Ekstrak Soal\" untuk membuat soal dari bahan ini."
           : `Bahan "${d.fileName}" terbaca: ${d.charCount} karakter teks` +
-            (d.images?.length ? `, ${d.images.length} gambar terdeteksi.` : ", tanpa gambar.") +
+            (d.images?.length ? `, ${d.images.length} gambar terdeteksi (sudah dikecilkan untuk HP).` : ", tanpa gambar.") +
             (d.truncated ? " Teks dipotong ke batas prompt." : "")) +
+          (d.imageNote ? ` ${d.imageNote}` : "") +
           (d.saveNote ? ` ${d.saveNote}` : "")
       );
       void loadSavedMaterials();
@@ -1087,6 +1091,15 @@ function AiGeneratorPanel({
           counts: useCounts,
           difficulty,
           imageCount: materialImages.length,
+          // Daftar gambar bahan (nomor, halaman, konteks teks) supaya AI
+          // mengaitkan tiap gambar ke soal yang bersangkutan (image_index).
+          images: materialImages.map((m, i) => ({
+            index: i,
+            page: m.page,
+            context: m.page
+              ? (materialPageTexts.find((p) => p.page === m.page)?.text ?? "").slice(0, 200)
+              : undefined,
+          })),
           existingTexts: existing,
           // Kerangka TKA 2026: BIN = kompetensi; Matematika = unsur + level.
           tka: isBinSubject
@@ -1099,20 +1112,13 @@ function AiGeneratorPanel({
                 cognitiveLevel: mathLevel || undefined,
               },
         }),
-      });
-      // Gambar dari bahan: bila ada draf yang menyebut "gambar" di teks
-      // soalnya, lampirkan otomatis gambar pertama dari bahan — guru
-      // tetap bisa mengganti / menghapusnya di editor draf.
-      const withImages = d.drafts.map((dr) => {
-        if (
-          materialImages.length > 0 &&
-          !dr.image_url &&
-          /gambar/i.test(dr.question_text ?? "")
-        ) {
-          return { ...dr, image_url: materialImages[0].dataUrl };
-        }
-        return dr;
-      });
+      }, "membuat soal dengan AI");
+      // Gambar dari bahan dikaitkan ke draf yang bersangkutan: draf yang
+      // AI beri image_index mendapat gambar itu (halaman yang sama);
+      // draf yang menyebut "gambar" tapi tanpa image_index mendapat
+      // gambar pertama yang belum dipakai. Guru tetap bisa mengganti /
+      // menghapusnya di editor draf.
+      const withImages = attachMaterialImages(d.drafts, materialImages);
       const merged = resume && drafts ? [...drafts, ...withImages] : withImages;
       // Dedup: soal yang sama (teks sama) tidak masuk dua kali.
       const seenTexts = new Set<string>();
@@ -1167,7 +1173,7 @@ function AiGeneratorPanel({
       const d = await api<{ packageId: number; saved: number }>("/api/ai-generate/save", {
         method: "POST",
         body: JSON.stringify(body),
-      });
+      }, "menyimpan soal hasil AI");
       setMsg(`${d.saved} soal hasil AI tersimpan ke paket.`);
       setDrafts(null);
       setRejected(0);
@@ -1345,7 +1351,7 @@ function AiGeneratorPanel({
         </div>
       )}
       <div className="form-row">
-        <label>Unggah Bahan Soal (PDF / Word .docx, maks. 10 MB)</label>
+        <label>Unggah Bahan Soal (PDF / Word .docx, maks. 4 MB)</label>
         <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
           <input
             type="file"
@@ -1591,7 +1597,7 @@ function DraftEditor({
 }: {
   index: number;
   draft: DraftQuestion;
-  materialImages?: { name: string; dataUrl: string }[];
+  materialImages?: { name: string; dataUrl: string; page?: number }[];
   onChange: (d: DraftQuestion) => void;
   onRemove: () => void;
 }) {
@@ -1789,9 +1795,7 @@ function DraftEditor({
         )}
         <input className="input" value={draft.image_url ?? ""} onChange={(e) => onChange({ ...draft, image_url: e.target.value || undefined })} placeholder="atau tempel URL gambar https://…" />
         {draft.image_url && (
-          <div style={{ textAlign: "center", marginTop: 6 }}>
-            <img src={draft.image_url} alt="Gambar soal" style={{ maxWidth: "100%", maxHeight: 200, borderRadius: 8 }} />
-          </div>
+          <QuestionImage src={draft.image_url} caption={draft.image_caption} maxHeight={200} />
         )}
         <div className="form-row" style={{ marginTop: 6 }}>
           <label>Keterangan Gambar (opsional)</label>

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { parseMaterialFile } from "/home/hatch/workspace/aplikasi-ujian-sekolah-v2-deploy/src/lib/material-parse.ts";
 
-for (const f of ["/tmp/bahan-contoh/bahan-pecahan.pdf", "/tmp/bahan-contoh/bahan-pecahan.docx"]) {
+for (const f of ["/home/hatch/workspace/aplikasi-ujian-sekolah-v2-deploy/tests/bahan-contoh/bahan-pecahan.pdf", "/home/hatch/workspace/aplikasi-ujian-sekolah-v2-deploy/tests/bahan-contoh/bahan-pecahan.docx"]) {
   const buf = readFileSync(f);
   const r = await parseMaterialFile(buf, f.split("/").pop()!, "application/octet-stream");
   console.log("=== ", f);

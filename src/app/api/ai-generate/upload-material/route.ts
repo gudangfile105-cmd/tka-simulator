@@ -7,6 +7,10 @@ import {
 import { saveMaterial } from "@/lib/materials";
 
 export const dynamic = "force-dynamic";
+// PDF bergambar bisa butuh waktu parsing lama (terutama ekstraksi gambar);
+// tanpa maxDuration, Vercel memakai batas default 15 detik dan fungsi
+// yang kehabisan waktu dikembalikan sebagai HTTP 500 misterius.
+export const maxDuration = 60;
 
 /**
  * POST /api/ai-generate/upload-material
@@ -41,14 +45,25 @@ export async function POST(req: Request) {
   }
   if (file.size > MAX_MATERIAL_FILE_BYTES) {
     return NextResponse.json(
-      { error: "Ukuran file maksimal 10 MB." },
+      { error: "Ukuran file maksimal 4 MB (batas server)." },
       { status: 400 }
     );
   }
   try {
     const buffer = Buffer.from(await file.arrayBuffer());
     const result = await parseMaterialFile(buffer, file.name, file.type);
-    const saved = await saveMaterial(me, result);
+    // Gagal SIMPAN tidak boleh menggagalkan upload: bahan tetap
+    // dikembalikan sebagai draf di memori dengan catatan yang jelas.
+    // (Sebelumnya: error simpan apa pun selain tabel-hilang melempar ke
+    // catch dan upload gagal total dengan pesan yang membingungkan.)
+    let saved: { id: number | null; tableMissing: boolean };
+    let saveError: string | null = null;
+    try {
+      saved = await saveMaterial(me, result);
+    } catch (e) {
+      saved = { id: null, tableMissing: false };
+      saveError = e instanceof Error ? e.message : "tidak diketahui";
+    }
     return NextResponse.json({
       fileName: result.fileName,
       kind: result.kind,
@@ -56,11 +71,15 @@ export async function POST(req: Request) {
       truncated: result.truncated,
       charCount: result.text.length,
       images: result.images,
+      imageNote: result.imageNote ?? null,
+      pageTexts: result.pageTexts ?? [],
       materialId: saved.id,
       saved: saved.id !== null,
       saveNote: saved.tableMissing
         ? "Bahan belum tersimpan di database — jalankan migrasi-bahan-tka.sql sekali di Supabase, lalu upload ulang. Untuk sekarang bahan hanya tersimpan di halaman ini."
-        : null,
+        : saveError
+          ? `Bahan tidak tersimpan di database (${saveError}) — untuk sekarang bahan hanya tersimpan di halaman ini. Coba upload ulang; bila tetap, periksa database di Supabase.`
+          : null,
     });
   } catch (e) {
     return NextResponse.json(

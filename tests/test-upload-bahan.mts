@@ -18,7 +18,7 @@ t("401 -> sesi habis",
 t("500 HTML -> pesan server bermasalah",
   humanFetchError({ status: 500 }, "<!DOCTYPE html>").includes("Server sedang bermasalah"));
 t("413 -> file terlalu besar",
-  humanFetchError({ status: 413 }, "").includes("10 MB"));
+  humanFetchError({ status: 413 }, "").includes("4 MB"));
 
 const html404 = new Response("<!DOCTYPE html><html><body>Not Found</body></html>", { status: 404, headers: { "content-type": "text/html" } });
 const r1 = await readJsonSafe(html404);

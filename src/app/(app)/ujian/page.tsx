@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/client";
 import { MathText } from "@/lib/math-text-view";
+import { QuestionImage } from "@/components/QuestionImage";
 import { displayRombel } from "@/lib/student-identity";
 
 interface ExamQuestion {
@@ -390,10 +391,7 @@ export default function UjianPage() {
               <MathText text={q.question_text} />
             </p>
             {q.image_url && (
-              <div style={{ textAlign: "center", marginBottom: 12 }}>
-                <img src={q.image_url} alt="Gambar soal" style={{ maxWidth: "100%", maxHeight: 300, borderRadius: 8 }} />
-                {q.image_caption && <div className="hint" style={{ textAlign: "center" }}>{q.image_caption}</div>}
-              </div>
+              <QuestionImage src={q.image_url} caption={q.image_caption} maxHeight={300} />
             )}
             {q.type === "pilihan_ganda_kompleks" && (
               <p className="hint">

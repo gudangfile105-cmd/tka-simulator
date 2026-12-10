@@ -118,8 +118,10 @@ penyimpanan file lokal dan tidak ada kode khusus Muse.
   untuk pengawas), nilai langsung tampil setelah mengirim jawaban.
 - **Buat Soal dengan AI dari bahan (Gemini, v2 — TKA 2026)**: di Bank Soal, guru (untuk
   kelas yang diampunya) dan admin meng-upload **bahan soal PDF / Word (.docx,
-  maks. 10 MB)** — sistem mengekstrak teks bahan dan mendeteksi gambar di
-  dalamnya (atau materi bisa diketik sendiri). Setelah klik Generate, AI
+  maks. 4 MB — batas server Vercel)** — sistem mengekstrak teks bahan dan
+  mendeteksi gambar di dalamnya (gambar dikecilkan ke lebar maks. 800 px
+  supaya cepat dibuka di HP, lalu dikaitkan ke soal yang bersangkutan
+  berdasarkan halaman/konteksnya) (atau materi bisa diketik sendiri). Setelah klik Generate, AI
   membuat soal dari bahan itu dengan jumlah yang bisa diatur untuk PERSIS 3
   bentuk resmi TKA 2026 (Perkaban BSKAP No. 047/H/AN/2025) — pilihan ganda
   sederhana, pilihan ganda kompleks (MCMA), dan PGK Kategori (Benar/Salah,

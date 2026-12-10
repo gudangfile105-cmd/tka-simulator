@@ -67,6 +67,10 @@ export async function saveMaterial(
   me: SessionUser,
   result: MaterialParseResult
 ): Promise<{ id: number | null; tableMissing: boolean }> {
+  // Pertahanan kedua terhadap byte NUL (Postgres menolaknya di kolom TEXT
+  // dengan error 22021) — cleanText di material-parse sudah membuangnya,
+  // tapi jangan biarkan satu jalur lain pun menggagalkan simpan.
+  const safeText = (result.text ?? "").replace(/\u0000/g, "");
   try {
     const res = await query<{ id: number }>(
       `INSERT INTO material_uploads (user_id, school_id, file_name, kind, text, truncated, char_count, images)
@@ -76,9 +80,9 @@ export async function saveMaterial(
         me.schoolId ?? null,
         result.fileName,
         result.kind,
-        result.text,
+        safeText,
         result.truncated,
-        result.text.length,
+        safeText.length,
         JSON.stringify(result.images),
       ]
     );

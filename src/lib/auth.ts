@@ -148,7 +148,21 @@ export function clearSessionCookie() {
 export async function requireUser(
   roles?: Role[]
 ): Promise<SessionUser | Response> {
-  const user = await getSessionUser();
+  // PELAJARAN DARI ERROR 500 LIVE (2026-12-10): bila database tidak bisa
+  // dihubungi (pooler mati, DATABASE_URL salah, koneksi habis),
+  // getSessionUser MELEMPAR dan Next.js mengembalikan halaman HTML 500
+  // kosong — di layar hanya muncul banner generik "Server sedang
+  // bermasalah". Tangkap di sini dan kembalikan JSON 503 yang jelas,
+  // supaya client selalu menerima pesan yang bisa ditindaklanjuti.
+  let user: SessionUser | null;
+  try {
+    user = await getSessionUser();
+  } catch {
+    return Response.json(
+      { error: "Database tidak dapat dihubungi. Coba lagi sebentar lagi; bila tetap, periksa status database di Supabase." },
+      { status: 503 }
+    );
+  }
   if (!user) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { api, formatDateTime, formatScore } from "@/lib/client";
 import { MathText } from "@/lib/math-text-view";
+import { QuestionImage } from "@/components/QuestionImage";
 
 interface ResultRow {
   id: number;
@@ -25,6 +26,8 @@ interface AnalysisItem {
   correct_index: number;
   answer: Record<string, unknown> | null;
   weight: number;
+  image_url?: string | null;
+  image_caption?: string | null;
   answered: number;
   correct: number;
   percent: number | null;
@@ -192,6 +195,9 @@ export default function PenilaianPage() {
                     <tr key={it.id}>
                       <td className="wrap">
                         {i + 1}. <MathText text={it.question_text} />
+                        {it.image_url && (
+                          <QuestionImage src={it.image_url} caption={it.image_caption} maxHeight={180} />
+                        )}
                       </td>
                       <td>{keyText(it)}</td>
                       <td>{it.answered}</td>

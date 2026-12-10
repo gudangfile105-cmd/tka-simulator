@@ -16,10 +16,10 @@ let pass = 0, fail = 0;
 const t = (n: string, c: boolean) => { c ? (pass++, console.log("PASS:", n)) : (fail++, console.log("FAIL:", n)); };
 
 // --- (1) parse bahan ---
-const pdf = await parseMaterialFile(readFileSync("/tmp/bahan-contoh/bahan-pecahan.pdf"), "bahan-pecahan.pdf", "application/pdf");
+const pdf = await parseMaterialFile(readFileSync("/home/hatch/workspace/aplikasi-ujian-sekolah-v2-deploy/tests/bahan-contoh/bahan-pecahan.pdf"), "bahan-pecahan.pdf", "application/pdf");
 t("PDF: teks mengandung materi", pdf.text.includes("senilai") && pdf.text.includes("1/4"));
 t("PDF: 1 gambar terdeteksi (data URL)", pdf.images.length === 1 && pdf.images[0].dataUrl.startsWith("data:image/"));
-const docx = await parseMaterialFile(readFileSync("/tmp/bahan-contoh/bahan-pecahan.docx"), "bahan-pecahan.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+const docx = await parseMaterialFile(readFileSync("/home/hatch/workspace/aplikasi-ujian-sekolah-v2-deploy/tests/bahan-contoh/bahan-pecahan.docx"), "bahan-pecahan.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
 t("DOCX: teks mengandung materi", docx.text.includes("senilai") && docx.text.includes("1/4"));
 t("DOCX: 1 gambar terdeteksi (data URL)", docx.images.length === 1 && docx.images[0].dataUrl.startsWith("data:image/"));
 

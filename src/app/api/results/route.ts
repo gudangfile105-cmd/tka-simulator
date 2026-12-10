@@ -72,8 +72,10 @@ export async function GET(req: Request) {
       correct_index: number;
       answer: Record<string, unknown> | null;
       weight: number;
+      image_url: string | null;
+      image_caption: string | null;
     }>(
-      `SELECT id, type, question_text, options, correct_index, answer, weight
+      `SELECT id, type, question_text, options, correct_index, answer, weight, image_url, image_caption
        FROM questions WHERE package_id = $1 ORDER BY sort_order, id`,
       [pid]
     );
@@ -105,6 +107,8 @@ export async function GET(req: Request) {
           correct_index: q.correct_index,
           answer: q.answer,
           weight: Number(q.weight),
+          image_url: q.image_url,
+          image_caption: q.image_caption,
           answered,
           correct,
           percent: answered === 0 ? null : Math.round((correct / answered) * 100),

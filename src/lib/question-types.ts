@@ -83,6 +83,12 @@ export interface DraftQuestion {
   image_url?: string;
   image_caption?: string;
   /**
+   * Indeks gambar bahan (0 = Gambar 1) yang dipakai soal ini, bila AI
+   * mengaitkannya dari daftar gambar per halaman. Dipetakan ke
+   * image_url oleh attachMaterialImages sebelum draf disimpan.
+   */
+  image_index?: number | null;
+  /**
    * Pembahasan (1-2 kalimat, level SD): menjelaskan mengapa kunci
    * jawaban itu benar. Dihasilkan AI saat generate, bisa diubah admin.
    * Soal lama tidak punya pembahasan -> "" (ditampilkan "—").
@@ -118,8 +124,8 @@ function asBooleanArray(v: unknown): boolean[] | null {
   }
   return out;
 }
-function imageFields(d: Record<string, unknown>): { image_url?: string; image_caption?: string } | { error: string } {
-  const out: { image_url?: string; image_caption?: string } = {};
+function imageFields(d: Record<string, unknown>): { image_url?: string; image_caption?: string; image_index?: number | null } | { error: string } {
+  const out: { image_url?: string; image_caption?: string; image_index?: number | null } = {};
   const raw = d.image_url ?? d.image;
   if (raw !== undefined && raw !== null && raw !== "") {
     if (!isValidImageUrl(raw)) return { error: "Gambar soal harus berupa URL http(s) atau data:image, maks. 600.000 karakter." };
@@ -129,6 +135,15 @@ function imageFields(d: Record<string, unknown>): { image_url?: string; image_ca
   if (cap) {
     if (cap.length > 200) return { error: "Keterangan gambar maks. 200 karakter." };
     out.image_caption = cap;
+  }
+  // Indeks gambar bahan yang dipakai soal ini (0 = Gambar 1). AI yang
+  // mengisinya dari daftar gambar per halaman; client memetakan ke URL.
+  const idx = d.image_index ?? d.imageIndex;
+  if (idx !== undefined && idx !== null) {
+    if (typeof idx !== "number" || !Number.isInteger(idx) || idx < 0) {
+      return { error: "image_index harus bilangan 0, 1, 2, ... atau kosong." };
+    }
+    out.image_index = idx;
   }
   return out;
 }

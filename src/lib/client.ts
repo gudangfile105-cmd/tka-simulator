@@ -11,31 +11,40 @@
  * respons non-JSON menjadi pesan Indonesia yang bisa ditindaklanjuti.
  */
 
-/** Pesan manusia untuk respons yang BUKAN JSON / gagal HTTP. */
+/**
+ * Pesan manusia untuk respons yang BUKAN JSON / gagal HTTP.
+ * `action` (mis. "mengunggah bahan") disebut di depan supaya banner
+ * error tidak lagi generik — guru langsung tahu LANGKAH mana yang gagal.
+ */
 export function humanFetchError(
   res: { status: number },
-  text: string
+  text: string,
+  action?: string
 ): string {
+  const prefix = action ? `Gagal ${action}. ` : "";
   const isHtml = /<!doctype html|<html/i.test(text);
   if (res.status === 401) {
-    return "Sesi habis, silakan login ulang.";
+    return `${prefix}Sesi habis, silakan login ulang.`;
   }
   if (res.status === 403) {
-    return "Anda tidak punya akses untuk tindakan ini. Login lagi dengan akun guru/admin.";
+    return `${prefix}Anda tidak punya akses untuk tindakan ini. Login lagi dengan akun guru/admin.`;
   }
   if (res.status === 404) {
-    return "Alamat tidak ditemukan di aplikasi live — kemungkinan zip terbaru belum di-upload ke GitHub atau Vercel belum Ready. Upload zip terbaru dan tunggu status Ready, lalu coba lagi.";
+    return `${prefix}Alamat tidak ditemukan di aplikasi live — kemungkinan zip terbaru belum di-upload ke GitHub atau Vercel belum Ready. Upload zip terbaru dan tunggu status Ready, lalu coba lagi.`;
   }
   if (res.status === 413) {
-    return "File terlalu besar untuk server. Maksimal 10 MB.";
+    return `${prefix}File terlalu besar untuk server. Maksimal 4 MB.`;
+  }
+  if (res.status === 503) {
+    return `${prefix}Database tidak dapat dihubungi. Coba lagi sebentar lagi; bila tetap, periksa status database di Supabase.`;
   }
   if (res.status >= 500) {
-    return `Server sedang bermasalah (status ${res.status}). Coba lagi sebentar lagi.`;
+    return `${prefix}Server sedang bermasalah (status ${res.status}). Coba lagi sebentar lagi.`;
   }
   if (isHtml) {
-    return `Server mengembalikan halaman error (status ${res.status}), bukan data. Coba lagi sebentar lagi; bila tetap, periksa status deployment di Vercel.`;
+    return `${prefix}Server mengembalikan halaman error (status ${res.status}), bukan data. Coba lagi sebentar lagi; bila tetap, periksa status deployment di Vercel.`;
   }
-  return `Permintaan gagal (status ${res.status}).`;
+  return `${prefix}Permintaan gagal (status ${res.status}).`;
 }
 
 /**
@@ -44,25 +53,31 @@ export function humanFetchError(
  * Tidak pernah melempar "Unexpected token '<'...".
  */
 export async function readJsonSafe<T = unknown>(
-  res: Response
+  res: Response,
+  action?: string
 ): Promise<{ data: T | null; isJson: boolean; errorMessage: string | null }> {
   const text = await res.text();
   const contentType = res.headers.get("content-type") ?? "";
   const looksJson =
     contentType.includes("application/json") || text.trimStart().startsWith("{") || text.trimStart().startsWith("[");
   if (!looksJson) {
-    return { data: null, isJson: false, errorMessage: humanFetchError(res, text) };
+    return { data: null, isJson: false, errorMessage: humanFetchError(res, text, action) };
   }
   try {
     return { data: JSON.parse(text) as T, isJson: true, errorMessage: null };
   } catch {
-    return { data: null, isJson: false, errorMessage: humanFetchError(res, text) };
+    return { data: null, isJson: false, errorMessage: humanFetchError(res, text, action) };
   }
 }
 
+/**
+ * `action` (mis. "mengunggah bahan") — bila server gagal tanpa pesan
+ * JSON yang jelas, pesan error menyebut langkah yang gagal.
+ */
 export async function api<T = unknown>(
   path: string,
-  options: RequestInit = {}
+  options: RequestInit = {},
+  action?: string
 ): Promise<T> {
   const res = await fetch(path, {
     ...options,
@@ -71,7 +86,7 @@ export async function api<T = unknown>(
       ...(options.headers ?? {}),
     },
   });
-  const { data, isJson, errorMessage } = await readJsonSafe<T>(res);
+  const { data, isJson, errorMessage } = await readJsonSafe<T>(res, action);
   if (!res.ok) {
     if (isJson && data && typeof data === "object" && "error" in data) {
       throw new Error(String((data as { error?: unknown }).error));

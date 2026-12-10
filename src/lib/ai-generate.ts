@@ -71,6 +71,12 @@ export interface GenerateInput {
   difficulty: Difficulty;
   /** Jumlah gambar yang terdeteksi di bahan yang diunggah guru (0 bila tidak ada). */
   imageCount?: number;
+  /**
+   * Daftar gambar bahan beserta halaman dan konteks teks di sekitarnya,
+   * supaya AI bisa mengaitkan gambar ke soal yang bersangkutan.
+   * index 0 = "Gambar 1" — AI mengembalikannya sebagai `image_index`.
+   */
+  images?: { index: number; page?: number; context?: string }[];
   /** Teks soal yang SUDAH dibuat (untuk "Lanjutkan sisa"): soal baru
    *  tidak boleh sama dengan teks-teks ini. */
   existingTexts?: string[];
@@ -234,11 +240,20 @@ export function buildAiPrompt(input: GenerateInput): string {
     "PEMBAHASAN (WAJIB untuk SETIAP soal, semua jenis): sertakan field \"explanation\" berisi 1-2 kalimat singkat berbahasa Indonesia level SD yang menjelaskan MENGAPA kunci jawaban itu benar (mis. langkah hitungnya, atau alasan dari teks). Pembahasan ini ditampilkan ke akun sekolah bersama kunci jawaban, jadi tulis dengan bahasa yang mudah dipahami anak SD. Jangan mengosongkan explanation.",
     "",
     "Soal harus sesuai materi dan jelas, dan setiap soal harus mengikuti tingkat kesulitan di atas.",
-    ...(input.imageCount && input.imageCount > 0
+    ...(input.images && input.images.length > 0
       ? [
-          `Bahan yang diunggah guru memuat ${input.imageCount} gambar. Bila sebuah soal merujuk pada gambar di bahan, sebutkan gambar itu di teks soal (mis. "Perhatikan gambar berikut") — gambarnya akan dilampirkan guru ke soal itu setelah draf dibuat, jadi jangan menulis URL gambar apa pun di soal.`,
+          `Bahan yang diunggah guru memuat ${input.images.length} gambar (sudah dikecilkan, siap dilampirkan ke soal):`,
+          ...input.images.map(
+            (im) =>
+              `- Gambar ${im.index + 1}${im.page ? ` (halaman ${im.page})` : ""}${im.context ? `: teks di sekitarnya — "${im.context}"` : ""}`
+          ),
+          "Bila sebuah soal memakai salah satu gambar di atas, sebutkan gambar itu di teks soal (mis. \"Perhatikan gambar berikut\") DAN isi field \"image_index\" dengan nomor gambarnya (0 untuk Gambar 1, 1 untuk Gambar 2, dst.). Bila soal tidak memakai gambar apa pun, isi \"image_index\" dengan null. JANGAN menulis URL gambar apa pun di soal — gambar dilampirkan otomatis dari nomor itu.",
         ]
-      : []),
+      : input.imageCount && input.imageCount > 0
+        ? [
+            `Bahan yang diunggah guru memuat ${input.imageCount} gambar. Bila sebuah soal merujuk pada gambar di bahan, sebutkan gambar itu di teks soal (mis. "Perhatikan gambar berikut") — gambarnya akan dilampirkan guru ke soal itu setelah draf dibuat, jadi jangan menulis URL gambar apa pun di soal.`,
+          ]
+        : []),
     "Jangan sertakan penjelasan tambahan, pembuka, atau penutup — hanya JSON.",
     "",
     "Kembalikan HANYA sebuah array JSON dengan objek seperti contoh berikut:",
@@ -249,6 +264,7 @@ export function buildAiPrompt(input: GenerateInput): string {
         options: ["\\frac{3}{4}", "\\frac{2}{6}", "\\frac{1}{8}", "\\frac{4}{4}"],
         correct_index: 0,
         explanation: "Samakan penyebut menjadi 4: \\frac{1}{2} = \\frac{2}{4}, lalu \\frac{2}{4} + \\frac{1}{4} = \\frac{3}{4}.",
+        image_index: null,
         weight: 1,
       },
       {

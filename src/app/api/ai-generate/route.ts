@@ -86,6 +86,7 @@ export async function POST(req: Request) {
   // diambil dari database (bahan yang sudah TERSIMPAN saat upload), bukan
   // dari teks yang dikirim ulang client. Pemilik bahan diverifikasi.
   const materialIdRaw = body.materialId;
+  let savedImages: { page?: number }[] = [];
   if (materialIdRaw !== undefined && materialIdRaw !== null && materialIdRaw !== "") {
     const materialId = Number(materialIdRaw);
     if (!Number.isInteger(materialId) || materialId <= 0) {
@@ -106,6 +107,30 @@ export async function POST(req: Request) {
     }
     material = saved.text;
     imageCount = saved.images.length;
+    savedImages = saved.images;
+  }
+  // Daftar gambar bahan (nomor, halaman, konteks teks) untuk prompt AI —
+  // supaya AI bisa mengaitkan gambar ke soal yang bersangkutan lewat
+  // field image_index. Bila client tidak mengirimnya, hitung dari bahan
+  // tersimpan (halaman saja, tanpa konteks).
+  let images: { index: number; page?: number; context?: string }[] | undefined;
+  if (Array.isArray(body.images)) {
+    images = (body.images as unknown[])
+      .map((x) => x as Record<string, unknown>)
+      .filter((x) => typeof x?.index === "number")
+      .slice(0, 10)
+      .map((x) => ({
+        index: Math.floor(x.index as number),
+        page: typeof x.page === "number" ? Math.floor(x.page as number) : undefined,
+        context: typeof x.context === "string" ? x.context.slice(0, 200) : undefined,
+      }));
+    if (images.length === 0) images = undefined;
+  }
+  if (!images && imageCount > 0) {
+    images = Array.from({ length: Math.min(imageCount, 10) }, (_, i) => ({
+      index: i,
+      page: savedImages[i]?.page,
+    }));
   }
   // TKA 2026 SD (Perkaban BSKAP 047/H/AN/2025): hanya 2 mata uji.
   if (!subject) {
@@ -242,7 +267,7 @@ export async function POST(req: Request) {
           .slice(0, 100)
       : [];
     const result = await generateDraftQuestions(
-      { subject, material, rombel, counts, difficulty, imageCount: finalImageCount, tka, existingTexts },
+      { subject, material, rombel, counts, difficulty, imageCount: finalImageCount, images, tka, existingTexts },
       { apiKey: key }
     );
     return NextResponse.json({
