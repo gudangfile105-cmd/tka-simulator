@@ -111,6 +111,11 @@ ALTER TABLE questions ADD COLUMN IF NOT EXISTS answer JSONB;
 -- kunci jawaban benar; ditampilkan di "Bank Soal, Kunci & Pembahasan"
 -- akun sekolah. Soal lama tidak punya pembahasan -> "" (tampil "—").
 ALTER TABLE questions ADD COLUMN IF NOT EXISTS explanation TEXT NOT NULL DEFAULT '';
+-- Tata letak gambar soal (2026-12-10): "above" = gambar di atas teks
+-- soal, "below" = gambar di bawah teks soal (bawaan, tampilan lama).
+-- Soal lama tanpa kolom -> "below".
+ALTER TABLE questions ADD COLUMN IF NOT EXISTS image_position TEXT NOT NULL DEFAULT 'below'
+  CHECK (image_position IN ('above', 'below'));
 
 CREATE TABLE IF NOT EXISTS schedules (
   id               SERIAL PRIMARY KEY,
