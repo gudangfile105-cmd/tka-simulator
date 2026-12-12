@@ -195,7 +195,7 @@ export default function SiswaPage() {
         <div className="card">
           <h3>{editId ? "Ubah Siswa" : "Tambah Siswa"}</h3>
           <form onSubmit={saveStudent}>
-            <div className="form-inline">
+            <div className="form-grid-4">
               <div className="form-row">
                 <label>Nama Lengkap</label>
                 <input

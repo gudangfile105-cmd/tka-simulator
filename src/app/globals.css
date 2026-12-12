@@ -228,6 +228,69 @@ label { display: block; font-size: 13px; font-weight: 800; margin-bottom: 4px; }
 .table-wrap tr:last-child td { border-bottom: none; }
 .table-wrap td.wrap, .table-wrap th.wrap { white-space: normal; }
 
+/* ---------- Tabel sekolah: Tetapkan Guru + Aksi tidak tumpang tindih ---------- */
+.table-wrap table.school-table { min-width: 780px; }
+.school-table td { vertical-align: middle; }
+.assign-teacher { display: flex; gap: 8px; align-items: center; flex-wrap: nowrap; }
+.assign-teacher select { flex: 1 1 150px; min-width: 140px; max-width: 210px; width: auto; }
+.assign-teacher .btn, .school-actions .btn { flex: none; white-space: nowrap; }
+.school-actions .btn-row { flex-wrap: nowrap; }
+
+/* ---------- Tabel analisis butir soal (Penilaian) ---------- */
+.table-wrap table.analysis-table { min-width: 880px; table-layout: fixed; }
+.analysis-table th, .analysis-table td { white-space: normal; vertical-align: top; overflow-wrap: break-word; }
+.analysis-table .col-soal { width: 37%; }
+.analysis-table .col-kunci { width: 17%; }
+.analysis-table .col-pembahasan { width: 25%; }
+.analysis-table .col-angka { width: 7%; text-align: center; }
+.analysis-table td.col-angka { text-align: center; }
+.analysis-table img { max-width: 100%; }
+
+/* ---------- Form 4 kolom sejajar (Tambah Siswa) ---------- */
+.form-grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; align-items: start; }
+.form-grid-4 .form-row { margin-bottom: 0; min-width: 0; display: flex; flex-direction: column; }
+.form-grid-4 label { min-height: 18px; }
+.form-grid-4 .hint { min-height: 16px; }
+@media (max-width: 900px) { .form-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .form-grid-4 { grid-template-columns: 1fr; } }
+
+/* ---------- Logo aplikasi 1:1 (judul -> teks -> logo) ---------- */
+.app-logo {
+  display: block;
+  width: 84px;
+  height: 84px;
+  object-fit: contain;
+  margin: 0 auto 16px;
+  background: #fff;
+  border: var(--border-thick);
+  border-radius: 12px;
+  box-shadow: var(--shadow-sm);
+  padding: 6px;
+}
+.login-logo {
+  display: block;
+  width: 96px;
+  height: 96px;
+  object-fit: contain;
+  margin: 0 auto 18px;
+  background: #fff;
+  border: var(--border-thick);
+  border-radius: 14px;
+  box-shadow: var(--shadow-sm);
+  padding: 6px;
+}
+.logo-preview {
+  display: block;
+  width: 96px;
+  height: 96px;
+  object-fit: contain;
+  margin-top: 8px;
+  background: #fff;
+  border: var(--border-med);
+  border-radius: 12px;
+  padding: 6px;
+}
+
 /* ---------- Badges ---------- */
 .badge {
   display: inline-block;

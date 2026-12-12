@@ -32,6 +32,7 @@ interface AnalysisItem {
   image_url?: string | null;
   image_caption?: string | null;
   image_position?: string;
+  explanation?: string;
   answered: number;
   correct: number;
   percent: number | null;
@@ -290,14 +291,23 @@ export default function PenilaianPage() {
               Berdasarkan {analysis.totalAttempts} jawaban yang masuk.
             </p>
             <div className="table-wrap">
-              <table>
+              <table className="analysis-table">
+                <colgroup>
+                  <col className="col-soal" />
+                  <col className="col-kunci" />
+                  <col className="col-pembahasan" />
+                  <col className="col-angka" />
+                  <col className="col-angka" />
+                  <col className="col-angka" />
+                </colgroup>
                 <thead>
                   <tr>
                     <th>Soal</th>
                     <th>Kunci</th>
-                    <th>Dijawab</th>
-                    <th>Benar</th>
-                    <th>% Benar</th>
+                    <th>Pembahasan</th>
+                    <th className="col-angka">Dijawab</th>
+                    <th className="col-angka">Benar</th>
+                    <th className="col-angka">% Benar</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -305,17 +315,24 @@ export default function PenilaianPage() {
                     <tr key={it.id}>
                       <td className="wrap">
                         {it.image_url && it.image_position === "above" && (
-                          <QuestionImage src={it.image_url} caption={it.image_caption} maxHeight={180} />
+                          <QuestionImage src={it.image_url} caption={it.image_caption} maxHeight={140} />
                         )}
                         {i + 1}. <MathText text={it.question_text} />
                         {it.image_url && it.image_position !== "above" && (
-                          <QuestionImage src={it.image_url} caption={it.image_caption} maxHeight={180} />
+                          <QuestionImage src={it.image_url} caption={it.image_caption} maxHeight={140} />
                         )}
                       </td>
-                      <td>{keyText(it)}</td>
-                      <td>{it.answered}</td>
-                      <td>{it.correct}</td>
-                      <td>
+                      <td className="wrap"><MathText text={keyText(it)} /></td>
+                      <td className="wrap">
+                        {it.explanation?.trim() ? (
+                          <MathText text={it.explanation} />
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                      <td className="col-angka">{it.answered}</td>
+                      <td className="col-angka">{it.correct}</td>
+                      <td className="col-angka">
                         {it.percent === null ? (
                           "—"
                         ) : (

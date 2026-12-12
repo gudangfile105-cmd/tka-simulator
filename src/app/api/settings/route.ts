@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
 import { query } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
-import { normalizeAppTitle } from "@/lib/app-title";
+import { normalizeAppTitle, normalizeLogoUrl } from "@/lib/app-title";
 
 export const dynamic = "force-dynamic";
 
 // app_title = judul aplikasi yang tampil di halaman login dan di semua
-// halaman pengguna; diubah admin dari Profil Sekolah, tanpa deploy ulang.
-const KEYS = ["school_name", "school_address", "school_principal", "school_year", "app_title"];
+// halaman pengguna; logo_url = link logo 1:1 di bawah judul + teksnya.
+// Keduanya diubah admin dari Profil Sekolah, tanpa deploy ulang.
+const KEYS = ["school_name", "school_address", "school_principal", "school_year", "app_title", "logo_url"];
 
 /**
  * Kunci API Gemini (gemini_api_key) TIDAK PERNAH dikembalikan nilainya —
@@ -47,6 +48,17 @@ export async function PUT(req: Request) {
       );
     }
     body.app_title = title;
+  }
+  // Link logo hanya http/https (kosong = tidak memakai logo).
+  if (typeof body.logo_url === "string") {
+    const logo = normalizeLogoUrl(body.logo_url);
+    if (logo === null) {
+      return NextResponse.json(
+        { error: "Link logo tidak valid. Tempel URL gambar yang diawali http:// atau https://, atau kosongkan." },
+        { status: 400 }
+      );
+    }
+    body.logo_url = logo;
   }
   for (const k of KEYS) {
     if (typeof body[k] === "string") {

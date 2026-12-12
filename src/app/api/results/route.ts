@@ -83,7 +83,9 @@ export async function GET(req: Request) {
         { status: 403 }
       );
     }
-    // Posisi gambar ikut dikirim; bila kolom belum ada, pakai "below".
+    // Posisi gambar + pembahasan ikut dikirim (analisis guru/admin);
+    // bila kolom belum ada, pakai "below" dan pembahasan kosong.
+    // Route ini hanya admin/guru — kunci/pembahasan tidak ke siswa.
     let qs: {
       rows: {
         id: number;
@@ -96,6 +98,7 @@ export async function GET(req: Request) {
         image_url: string | null;
         image_caption: string | null;
         image_position?: string;
+        explanation?: string;
       }[];
     };
     try {
@@ -110,14 +113,16 @@ export async function GET(req: Request) {
         image_url: string | null;
         image_caption: string | null;
         image_position?: string;
+        explanation?: string;
       }>(
         `SELECT id, type, question_text, options, correct_index, answer, weight, image_url, image_caption,
-                COALESCE(image_position, 'below') AS image_position
+                COALESCE(image_position, 'below') AS image_position,
+                COALESCE(explanation, '') AS explanation
          FROM questions WHERE package_id = $1 ORDER BY sort_order, id`,
         [pid]
       );
     } catch (e) {
-      if (!(e instanceof Error) || !/image_position/.test(e.message)) throw e;
+      if (!(e instanceof Error) || !/image_position|explanation/.test(e.message)) throw e;
       qs = await query<{
         id: number;
         type: string;
@@ -129,12 +134,13 @@ export async function GET(req: Request) {
         image_url: string | null;
         image_caption: string | null;
         image_position?: string;
+        explanation?: string;
       }>(
         `SELECT id, type, question_text, options, correct_index, answer, weight, image_url, image_caption
          FROM questions WHERE package_id = $1 ORDER BY sort_order, id`,
         [pid]
       );
-      qs.rows = qs.rows.map((q) => ({ ...q, image_position: "below" }));
+      qs.rows = qs.rows.map((q) => ({ ...q, image_position: "below", explanation: "" }));
     }
     const attempts = await query<{ answers: Record<string, unknown> }>(
       `SELECT a.answers FROM attempts a
@@ -167,6 +173,7 @@ export async function GET(req: Request) {
           image_url: q.image_url,
           image_caption: q.image_caption,
           image_position: q.image_position ?? "below",
+          explanation: q.explanation ?? "",
           answered,
           correct,
           percent: answered === 0 ? null : Math.round((correct / answered) * 100),

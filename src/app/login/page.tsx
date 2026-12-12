@@ -27,18 +27,22 @@ export default function LoginPage() {
   // Judul aplikasi — diambil dari server (diatur admin di Profil Sekolah),
   // tanpa login. Gagal dimuat = pakai judul bawaan, halaman tetap jalan.
   const [appTitle, setAppTitle] = useState("TKA SIMULATOR");
+  const [logoUrl, setLogoUrl] = useState("");
+  const [logoError, setLogoError] = useState(false);
 
   useEffect(() => {
     // Daftar kelas yang dikenal sistem (untuk dropdown siswa).
     api<{ classes: string[]; schools?: { id: number; name: string }[] }>("/api/auth/classes")
       .then((d) => { setClasses(d.classes); if (d.schools) setSchools(d.schools); })
       .catch(() => setClasses([]));
-    api<{ app_title: string }>("/api/public-settings")
+    api<{ app_title: string; logo_url?: string }>("/api/public-settings")
       .then((d) => {
         if (d.app_title?.trim()) {
           setAppTitle(d.app_title.trim());
           document.title = d.app_title.trim();
         }
+        setLogoUrl(d.logo_url?.trim() ?? "");
+        setLogoError(false);
       })
       .catch(() => undefined);
   }, []);
@@ -84,6 +88,16 @@ export default function LoginPage() {
       <div className="login-card">
         <h1>{appTitle}</h1>
         <p className="sub">Tes Kemampuan Akademik &bull; Kelas VI</p>
+        {logoUrl && !logoError && (
+          // Urutan tampil: judul -> teks -> logo 1:1 di bawahnya.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            className="login-logo"
+            src={logoUrl}
+            alt="Logo"
+            onError={() => setLogoError(true)}
+          />
+        )}
 
         <div className="btn-row mb" role="tablist">
           <button

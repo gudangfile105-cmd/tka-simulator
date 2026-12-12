@@ -41,7 +41,9 @@ export default function SekolahPage() {
     school_principal: "",
     school_year: "",
     app_title: "TKA SIMULATOR",
+    logo_url: "",
   });
+  const [logoPreviewError, setLogoPreviewError] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   const [aiKey, setAiKey] = useState("");
   const [aiKeyConfigured, setAiKeyConfigured] = useState(false);
@@ -109,7 +111,9 @@ export default function SekolahPage() {
         school_principal: s.settings.school_principal ?? "",
         school_year: s.settings.school_year ?? "",
         app_title: s.settings.app_title ?? "TKA SIMULATOR",
+        logo_url: s.settings.logo_url ?? "",
       });
+      setLogoPreviewError(false);
       setAiKeyConfigured(s.settings.gemini_api_key_configured === "true");
       setAiModel(s.settings.gemini_model ?? "");
       setAiKey("");
@@ -442,22 +446,24 @@ export default function SekolahPage() {
         <div className="card">
           <h3>Sekolah (TKA v2 — 1 guru = 1 sekolah, Kelas VI, ~38 sekolah)</h3>
           <div className="table-wrap">
-            <table>
+            <table className="school-table">
               <thead><tr><th>Sekolah</th><th>Guru</th><th>Siswa</th><th>Tetapkan Guru</th><th>Aksi</th></tr></thead>
               <tbody>
                 {schools.map((s) => (
                   <tr key={s.id}>
                     <td className="wrap">{s.name}</td>
-                    <td>{s.teacher_name ?? "—"}</td>
+                    <td className="wrap">{s.teacher_name ?? "—"}</td>
                     <td>{s.student_count}</td>
                     <td>
-                      <select className="input" value={assignSchool[s.id] ?? ""} onChange={(e) => setAssignSchool({ ...assignSchool, [s.id]: e.target.value })}>
-                        <option value="">Pilih guru…</option>
-                        {teachers.map((g) => (<option key={g.id} value={g.id}>{g.name} ({g.username})</option>))}
-                      </select>
-                      <button className="btn btn-sm" disabled={!assignSchool[s.id]} onClick={async () => { try { await api(`/api/users/${assignSchool[s.id]}`, { method: "PUT", body: JSON.stringify({ school_id: s.id }) }); setMsg("Guru ditetapkan ke sekolah."); await load(); } catch (e) { setErr(e instanceof Error ? e.message : "Gagal menetapkan guru."); } }}>Tetapkan</button>
+                      <div className="assign-teacher">
+                        <select className="input" value={assignSchool[s.id] ?? ""} onChange={(e) => setAssignSchool({ ...assignSchool, [s.id]: e.target.value })}>
+                          <option value="">Pilih guru…</option>
+                          {teachers.map((g) => (<option key={g.id} value={g.id}>{g.name} ({g.username})</option>))}
+                        </select>
+                        <button className="btn btn-sm" disabled={!assignSchool[s.id]} onClick={async () => { try { await api(`/api/users/${assignSchool[s.id]}`, { method: "PUT", body: JSON.stringify({ school_id: s.id }) }); setMsg("Guru ditetapkan ke sekolah."); await load(); } catch (e) { setErr(e instanceof Error ? e.message : "Gagal menetapkan guru."); } }}>Tetapkan</button>
+                      </div>
                     </td>
-                    <td>
+                    <td className="school-actions">
                       <div className="btn-row">
                         <button className="btn btn-sm" onClick={() => setEditSchool({ id: s.id, name: s.name, address: s.address ?? "" })}>Ubah</button>
                         <button className="btn btn-sm btn-danger" onClick={() => deleteSchool(s)}>Hapus</button>
@@ -504,6 +510,34 @@ export default function SekolahPage() {
               Tampil di halaman login dan di semua halaman pengguna. Setelah
               disimpan, judul baru langsung terlihat semua pengguna.
             </p>
+          </div>
+          <div className="form-row">
+            <label>Link URL Logo (ukuran 1:1 / persegi)</label>
+            <input
+              className="input"
+              value={settings.logo_url}
+              onChange={(e) => { setSettings({ ...settings, logo_url: e.target.value }); setLogoPreviewError(false); }}
+              maxLength={1000}
+              placeholder="https://…/logo.png"
+              inputMode="url"
+            />
+            <p className="hint">
+              Tempel link gambar logo persegi (1:1), misalnya dari Supabase
+              Storage. Logo tampil di bawah judul dan teksnya, di panel
+              samping dan halaman login. Kosongkan bila tidak memakai logo.
+            </p>
+            {settings.logo_url.trim() && !logoPreviewError && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                className="logo-preview"
+                src={settings.logo_url.trim()}
+                alt="Pratinjau logo"
+                onError={() => setLogoPreviewError(true)}
+              />
+            )}
+            {settings.logo_url.trim() && logoPreviewError && (
+              <p className="hint">Pratinjau gagal dimuat — periksa link logonya.</p>
+            )}
           </div>
           <div className="form-inline">
             <div className="form-row">
