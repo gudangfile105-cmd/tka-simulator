@@ -9,6 +9,8 @@ interface Attempt {
   student_name: string;
   nis: string;
   rombel: string;
+  school_id: number | null;
+  school_name: string | null;
   schedule_title: string;
   package_title: string;
   status: string;
@@ -23,6 +25,8 @@ interface Violation {
   id: number;
   student_name: string;
   rombel: string;
+  school_id: number | null;
+  school_name: string | null;
   type: string;
   detail: string | null;
   created_at: string;
@@ -34,12 +38,18 @@ export default function MonitoringPage() {
   const [err, setErr] = useState("");
   const [msg, setMsg] = useState("");
   const [lastRefresh, setLastRefresh] = useState<Date | null>(null);
+  const [schools, setSchools] = useState<{ id: number; name: string }[]>([]);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [schoolFilter, setSchoolFilter] = useState("");
+  const schoolFilterRef = useRef("");
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const load = useCallback(async () => {
     try {
+      const f = schoolFilterRef.current;
+      const q = f ? `?schoolId=${encodeURIComponent(f)}` : "";
       const d = await api<{ attempts: Attempt[]; violations: Violation[] }>(
-        "/api/monitoring"
+        `/api/monitoring${q}`
       );
       setAttempts(d.attempts);
       setViolations(d.violations);
@@ -50,6 +60,12 @@ export default function MonitoringPage() {
   }, []);
 
   useEffect(() => {
+    api<{ user: { role: string } }>("/api/me")
+      .then((d) => setIsAdmin(d.user.role === "admin"))
+      .catch(() => undefined);
+    api<{ schools: { id: number; name: string }[] }>("/api/schools")
+      .then((d) => setSchools(d.schools ?? []))
+      .catch(() => undefined);
     load();
     timer.current = setInterval(load, 10000);
     return () => {
@@ -101,7 +117,7 @@ export default function MonitoringPage() {
 
   return (
     <div>
-      <h2>5. Live Monitoring &amp; Anti-Kecurangan</h2>
+      <h2>Live Monitoring &amp; Anti-Kecurangan</h2>
       <p className="page-sub">
         Status pengerjaan diperbarui otomatis tiap 10 detik.
         {lastRefresh && (
@@ -110,6 +126,29 @@ export default function MonitoringPage() {
       </p>
       {err && <div className="error">{err}</div>}
       {msg && <div className="success">{msg}</div>}
+
+      {isAdmin && (
+        <div className="form-row no-print">
+          <label>Filter Lembaga / Sekolah</label>
+          <select
+            className="select"
+            value={schoolFilter}
+            onChange={(e) => {
+              setSchoolFilter(e.target.value);
+              schoolFilterRef.current = e.target.value;
+              load();
+            }}
+          >
+            <option value="">— Semua sekolah —</option>
+            {schools.map((sch) => (
+              <option key={sch.id} value={sch.id}>
+                {sch.name}
+              </option>
+            ))}
+            <option value="none">Tanpa sekolah (data lama)</option>
+          </select>
+        </div>
+      )}
 
       <div className="btn-row mb no-print">
         <button className="btn" onClick={load}>
@@ -127,6 +166,7 @@ export default function MonitoringPage() {
             <thead>
               <tr>
                 <th>Nama Peserta</th>
+                <th>Nama Sekolah</th>
                 <th>Rombel</th>
                 <th>Status Pengerjaan</th>
                 <th>Progres Soal</th>
@@ -142,6 +182,7 @@ export default function MonitoringPage() {
                     {a.student_name}
                     <div className="muted">{a.nis}</div>
                   </td>
+                  <td>{a.school_name ?? "—"}</td>
                   <td>{a.rombel}</td>
                   <td>
                     <span
@@ -205,6 +246,7 @@ export default function MonitoringPage() {
                 <tr>
                   <th>Waktu</th>
                   <th>Peserta</th>
+                  <th>Nama Sekolah</th>
                   <th>Rombel</th>
                   <th>Jenis</th>
                   <th>Detail</th>
@@ -215,6 +257,7 @@ export default function MonitoringPage() {
                   <tr key={v.id}>
                     <td>{formatDateTime(v.created_at)}</td>
                     <td>{v.student_name}</td>
+                    <td>{v.school_name ?? "—"}</td>
                     <td>{v.rombel}</td>
                     <td>
                       {v.type === "tab_switch"

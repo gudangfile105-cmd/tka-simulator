@@ -15,8 +15,11 @@ export async function GET(req: Request) {
   // Filter leger: paket soal (wajib supaya mapel tidak tercampur) + sekolah
   // (admin saja; guru sudah dibatasi ke sekolahnya sendiri).
   const filterPid = packageId ? Number(packageId) : null;
+  const filterSchoolNone = me.role === "admin" && sp.get("schoolId") === "none";
   const filterSchoolId =
-    me.role === "admin" && sp.get("schoolId") ? Number(sp.get("schoolId")) : null;
+    me.role === "admin" && sp.get("schoolId") && sp.get("schoolId") !== "none"
+      ? Number(sp.get("schoolId"))
+      : null;
 
   // Hasil + daftar paket independen — jalankan serentak.
   const params: unknown[] = [];
@@ -30,7 +33,9 @@ export async function GET(req: Request) {
     params.push(filterPid);
     conds.push(`p.id = $${params.length}`);
   }
-  if (filterSchoolId) {
+  if (filterSchoolNone) {
+    conds.push(`s.school_id IS NULL`);
+  } else if (filterSchoolId) {
     params.push(filterSchoolId);
     conds.push(`s.school_id IS NOT DISTINCT FROM $${params.length}`);
   }
@@ -39,6 +44,8 @@ export async function GET(req: Request) {
     student_name: string;
     nis: string;
     rombel: string;
+    school_id: number | null;
+    school_name: string | null;
     schedule_title: string;
     package_title: string;
     package_id: number;
@@ -46,11 +53,12 @@ export async function GET(req: Request) {
     started_at: string;
     finished_at: string | null;
   }>(
-    `SELECT a.id, s.name AS student_name, s.nis, s.rombel,
+    `SELECT a.id, s.name AS student_name, s.nis, s.rombel, s.school_id, sch.name AS school_name,
             sc.title AS schedule_title, p.title AS package_title, p.id AS package_id,
             a.score, a.started_at, a.finished_at
        FROM attempts a
        JOIN students s ON s.id = a.student_id
+       LEFT JOIN schools sch ON sch.id = s.school_id
        JOIN schedules sc ON sc.id = a.schedule_id
        JOIN packages p ON p.id = sc.package_id
       WHERE ${conds.join(" AND ")}

@@ -9,8 +9,15 @@ interface Student {
   nis: string;
   rombel: string;
   room: string | null;
+  school_id: number | null;
+  school_name: string | null;
   locked: boolean;
   has_account: boolean;
+}
+
+interface SchoolOption {
+  id: number;
+  name: string;
 }
 
 interface Schedule {
@@ -24,6 +31,8 @@ interface Schedule {
 export default function SiswaPage() {
   const [students, setStudents] = useState<Student[]>([]);
   const [classes, setClasses] = useState<string[]>([]);
+  const [schools, setSchools] = useState<SchoolOption[]>([]);
+  const [schoolFilter, setSchoolFilter] = useState("");
   const [schedules, setSchedules] = useState<Schedule[]>([]);
   const [isAdmin, setIsAdmin] = useState(false);
   const [isGuru, setIsGuru] = useState(false);
@@ -37,24 +46,34 @@ export default function SiswaPage() {
 
   const [fName, setFName] = useState("");
   const [fNis, setFNis] = useState("");
-  const [fRombel, setFRombel] = useState("");
-  const [fRombelNew, setFRombelNew] = useState("");
+  const [fSchoolId, setFSchoolId] = useState("");
+  // Rombel lama siswa yang sedang diubah dipertahankan apa adanya
+  // (form sekarang memilih Nama Sekolah, bukan Rombel/Kelas).
+  const [editRombel, setEditRombel] = useState("");
   const [fRoom, setFRoom] = useState("");
   const [editId, setEditId] = useState<number | null>(null);
 
-  async function load() {
+  async function load(filter: string = schoolFilter) {
     try {
-      // Ketiga panggilan independen — kirim serentak, bukan berurutan.
-      const [me, s, j] = await Promise.all([
-        api<{ user: { role: string } }>("/api/me"),
-        api<{ students: Student[]; classes: string[] }>("/api/students"),
+      // Panggilan independen — kirim serentak, bukan berurutan.
+      const q = filter ? `?schoolId=${encodeURIComponent(filter)}` : "";
+      const [me, s, j, sc] = await Promise.all([
+        api<{ user: { role: string; schoolId?: number | null } }>("/api/me"),
+        api<{ students: Student[]; classes: string[] }>(`/api/students${q}`),
         api<{ schedules: Schedule[] }>("/api/schedules"),
+        // Admin: semua sekolah. Guru: hanya sekolahnya sendiri (server).
+        api<{ schools: SchoolOption[] }>("/api/schools").catch(() => ({ schools: [] })),
       ]);
       setIsAdmin(me.user.role === "admin");
       setIsGuru(me.user.role === "guru");
       setStudents(s.students);
       setClasses(s.classes);
       setSchedules(j.schedules);
+      setSchools(sc.schools ?? []);
+      // Guru: Nama Sekolah otomatis sekolahnya sendiri.
+      if (me.user.role === "guru" && me.user.schoolId) {
+        setFSchoolId((prev) => prev || String(me.user.schoolId));
+      }
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Gagal memuat data.");
     }
@@ -72,8 +91,8 @@ export default function SiswaPage() {
   function resetForm() {
     setFName("");
     setFNis("");
-    setFRombel("");
-    setFRombelNew("");
+    if (!isGuru) setFSchoolId("");
+    setEditRombel("");
     setFRoom("");
     setEditId(null);
   }
@@ -82,22 +101,37 @@ export default function SiswaPage() {
     e.preventDefault();
     setErr("");
     setMsg("");
-    const rombel = fRombel === "__baru__" ? fRombelNew.trim() : fRombel;
-    if (!fName.trim() || !rombel) {
-      setErr("Nama dan rombel wajib diisi.");
+    if (!fName.trim()) {
+      setErr("Nama siswa wajib diisi.");
+      return;
+    }
+    if (!fSchoolId) {
+      setErr("Nama sekolah wajib dipilih.");
       return;
     }
     try {
       if (editId) {
         await api(`/api/students/${editId}`, {
           method: "PUT",
-          body: JSON.stringify({ name: fName, nis: fNis, rombel, room: fRoom }),
+          body: JSON.stringify({
+            name: fName,
+            nis: fNis,
+            // Rombel lama dipertahankan; yang diubah adalah sekolahnya.
+            rombel: editRombel || undefined,
+            school_id: Number(fSchoolId),
+            room: fRoom,
+          }),
         });
         setMsg("Data siswa diperbarui.");
       } else {
         await api("/api/students", {
           method: "POST",
-          body: JSON.stringify({ name: fName, nis: fNis, rombel, room: fRoom }),
+          body: JSON.stringify({
+            name: fName,
+            nis: fNis,
+            school_id: Number(fSchoolId),
+            room: fRoom,
+          }),
         });
         setMsg("Siswa ditambahkan.");
       }
@@ -112,8 +146,8 @@ export default function SiswaPage() {
     setEditId(s.id);
     setFName(s.name);
     setFNis(s.nis);
-    setFRombel(s.rombel);
-    setFRombelNew("");
+    setFSchoolId(s.school_id ? String(s.school_id) : "");
+    setEditRombel(s.rombel);
     setFRoom(s.room ?? "");
   }
 
@@ -149,9 +183,9 @@ export default function SiswaPage() {
 
   return (
     <div>
-      <h2>2. Data Siswa &amp; Kartu Ujian</h2>
+      <h2>Data Siswa &amp; Kartu Ujian</h2>
       <p className="page-sub">
-        Daftar siswa sesuai kelas yang Anda lihat. Kartu ujian memuat token jadwal
+        Daftar siswa sesuai sekolah yang Anda lihat. Kartu ujian memuat token jadwal
         aktif kelasnya.
       </p>
       {err && <div className="error">{err}</div>}
@@ -181,34 +215,25 @@ export default function SiswaPage() {
                 />
               </div>
               <div className="form-row">
-                <label>Rombel / Kelas</label>
+                <label>Nama Sekolah</label>
                 <select
                   className="select"
-                  value={fRombel}
-                  onChange={(e) => setFRombel(e.target.value)}
+                  value={fSchoolId}
+                  onChange={(e) => setFSchoolId(e.target.value)}
                   required
+                  disabled={isGuru}
                 >
-                  <option value="">— Pilih —</option>
-                  {classes.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
+                  <option value="">— Pilih sekolah —</option>
+                  {schools.map((sch) => (
+                    <option key={sch.id} value={sch.id}>
+                      {sch.name}
                     </option>
                   ))}
-                  {/* Guru hanya boleh memilih kelas yang diampunya. */}
-                  {!isGuru && <option value="__baru__">+ Kelas baru…</option>}
                 </select>
+                {isGuru && (
+                  <p className="hint">Sekolah Anda sendiri (satu guru = satu sekolah).</p>
+                )}
               </div>
-              {fRombel === "__baru__" && (
-                <div className="form-row">
-                  <label>Nama Kelas Baru</label>
-                  <input
-                    className="input"
-                    value={fRombelNew}
-                    onChange={(e) => setFRombelNew(e.target.value)}
-                    placeholder="cth. X-C"
-                  />
-                </div>
-              )}
               <div className="form-row">
                 <label>Ruang (opsional)</label>
                 <input
@@ -234,12 +259,34 @@ export default function SiswaPage() {
 
       <div className="card">
         <h3>Daftar Siswa ({students.length})</h3>
+        {isAdmin && (
+          <div className="form-row">
+            <label>Filter Nama Sekolah</label>
+            <select
+              className="select"
+              value={schoolFilter}
+              onChange={(e) => {
+                setSchoolFilter(e.target.value);
+                load(e.target.value);
+              }}
+            >
+              <option value="">— Semua sekolah —</option>
+              {schools.map((sch) => (
+                <option key={sch.id} value={sch.id}>
+                  {sch.name}
+                </option>
+              ))}
+              <option value="none">Tanpa sekolah (data lama)</option>
+            </select>
+          </div>
+        )}
         <div className="table-wrap">
           <table>
             <thead>
               <tr>
                 <th>Nama</th>
                 <th>No. Peserta</th>
+                <th>Nama Sekolah</th>
                 <th>Rombel</th>
                 <th>Ruang</th>
                 <th>Status</th>
@@ -251,6 +298,7 @@ export default function SiswaPage() {
                 <tr key={s.id}>
                   <td>{s.name}</td>
                   <td>{s.nis}</td>
+                  <td>{s.school_name ?? "—"}</td>
                   <td>{s.rombel}</td>
                   <td>{s.room ?? "—"}</td>
                   <td>

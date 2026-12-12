@@ -680,7 +680,7 @@ export default function BankSoalPage() {
 
   return (
     <div>
-      <h2>{isGuru ? "3. Bank Soal, Kunci & Pembahasan" : "3. Bank Soal & Multimedia"}</h2>
+      <h2>{isGuru ? "Bank Soal, Kunci & Pembahasan" : "Bank Soal & Multimedia"}</h2>
       <p className="page-sub">
         {isGuru
           ? "Paket soal dibuat admin dan otomatis tampil di semua akun sekolah. Buka paket untuk melihat daftar soal, kunci jawaban, dan pembahasannya. Akun sekolah tidak dapat mengubah, menambah, atau menghapus soal."

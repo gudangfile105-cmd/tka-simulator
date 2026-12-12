@@ -9,9 +9,16 @@
  *   Baris 5: header 8 kolom (blok warna biru tua + teks putih tebal + border)
  *   Baris 6+: data (border semua sel, Nilai + Peringkat rata tengah)
  *
- * Pengaturan cetak: kertas A4 landscape (8 kolom tidak muat nyaman di
- * portrait), fit-to-page lebar 1 halaman, margin sempit, baris 1-5 diulang
- * di tiap halaman bila leger lebih dari 1 halaman. Font Calibri 11.
+ * Pengaturan cetak: kertas F4 landscape (permintaan Este 2026-12-12;
+ * 8 kolom tidak muat nyaman di portrait), fit-to-page lebar 1 halaman,
+ * margin sempit, baris 1-5 diulang di tiap halaman bila leger lebih
+ * dari 1 halaman. Font Calibri 11.
+ *
+ * Catatan F4 di Excel: F4 Indonesia = 210 x 330 mm, tetapi format
+ * Excel/OOXML tidak punya kode kertas persis 210x330. Kode terdekat
+ * adalah Folio (paperSize 14, 8,5 x 13 inci = 215,9 x 330,2 mm),
+ * jadi itu yang dipakai di .xlsx. Di PDF (leger-pdf.ts) ukuran
+ * 210 x 330 mm dipakai persis.
  */
 import ExcelJS from "exceljs";
 import { formatSelesai, type LegerRow } from "./leger";
@@ -54,7 +61,10 @@ export async function buildLegerXlsx(opts: {
   wb.created = new Date();
   const ws = wb.addWorksheet("Leger", {
     pageSetup: {
-      paperSize: 9, // A4
+      // Folio (8,5 x 13 inci) — terdekat dengan F4 210 x 330 mm.
+      // Kode OOXML-nya 14; enum PaperSize exceljs tidak memuatnya,
+      // jadi di-cast — nilai yang ditulis ke file tetap paperSize="14".
+      paperSize: 14 as ExcelJS.PaperSize,
       orientation: "landscape",
       fitToPage: true,
       fitToWidth: 1,

@@ -21,11 +21,11 @@ export async function PUT(
   // dikosongkan (pakai yang sudah ada).
   const name = normalizeStudentName(String(body.name ?? ""));
   const nis = String(body.nis ?? "").trim();
-  const rombel = normalizeRombel(String(body.rombel ?? ""));
+  const rombelInput = normalizeRombel(String(body.rombel ?? ""));
   const room = String(body.room ?? "").trim() || null;
-  if (!name || !rombel) {
+  if (!name) {
     return NextResponse.json(
-      { error: "Nama dan rombel wajib diisi." },
+      { error: "Nama siswa wajib diisi." },
       { status: 400 }
     );
   }
@@ -35,6 +35,29 @@ export async function PUT(
   );
   if (cur.rows.length === 0) {
     return NextResponse.json({ error: "Siswa tidak ditemukan." }, { status: 404 });
+  }
+  // Rombel lama dipertahankan bila form tidak mengirim rombel (form
+  // Tambah/Ubah Siswa sekarang memilih Nama Sekolah, bukan Rombel).
+  const rombel = rombelInput || cur.rows[0].rombel;
+  // Sekolah: admin boleh memindahkan siswa ke sekolah lain; guru tidak
+  // boleh mengubah sekolah siswa (tetap sekolahnya sendiri).
+  let schoolId = cur.rows[0].school_id;
+  if (body.school_id !== undefined && body.school_id !== null && String(body.school_id) !== "") {
+    const asked = Number(body.school_id);
+    if (!Number.isInteger(asked) || asked <= 0) {
+      return NextResponse.json({ error: "Sekolah tidak valid." }, { status: 400 });
+    }
+    if (me.role === "guru" && asked !== (me.schoolId ?? null)) {
+      return NextResponse.json(
+        { error: "Guru hanya dapat mengelola siswa sekolahnya sendiri." },
+        { status: 403 }
+      );
+    }
+    const sc = await query(`SELECT id FROM schools WHERE id = $1`, [asked]);
+    if (sc.rows.length === 0) {
+      return NextResponse.json({ error: "Sekolah tidak ditemukan." }, { status: 400 });
+    }
+    schoolId = asked;
   }
   // Guru hanya boleh mengubah siswa di kelas yang diampunya, dan tidak
   // boleh memindahkan siswa ke kelas lain yang bukan ampuannya.
@@ -49,8 +72,9 @@ export async function PUT(
   }
   const dupName = await query(
     `SELECT id FROM students
-     WHERE LOWER(name) = LOWER($1) AND rombel = $2 AND id <> $3`,
-    [name, rombel, id]
+     WHERE LOWER(name) = LOWER($1) AND rombel = $2
+       AND school_id IS NOT DISTINCT FROM $3 AND id <> $4`,
+    [name, rombel, schoolId, id]
   );
   if (dupName.rows.length > 0) {
     return NextResponse.json(
@@ -66,9 +90,15 @@ export async function PUT(
     }
   }
   await query(
-    `UPDATE students SET name = $1, nis = $2, rombel = $3, room = $4 WHERE id = $5`,
-    [name, newNis, rombel, room, id]
+    `UPDATE students SET name = $1, nis = $2, rombel = $3, room = $4, school_id = $5 WHERE id = $6`,
+    [name, newNis, rombel, room, schoolId, id]
   );
+  if (cur.rows[0].user_id && schoolId !== null) {
+    await query(`UPDATE users SET school_id = $1 WHERE id = $2 AND role = 'siswa'`, [
+      schoolId,
+      cur.rows[0].user_id,
+    ]);
+  }
   if (cur.rows[0].user_id) {
     // Username internal tidak dipakai untuk login lagi — hanya nama yang
     // diselaraskan.

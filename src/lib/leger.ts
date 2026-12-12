@@ -133,13 +133,29 @@ export function rankLegerRows(rows: LegerRowInput[]): LegerRow[] {
   return withDuration;
 }
 
-/** Nama file unduhan, mis. "leger-tka-bahasa-indonesia-sd-negeri-talang.xlsx". */
-export function legerFilename(title: string, schoolName: string): string {
+/** Format unduhan leger: satu pilihan, Excel (.xlsx) atau PDF. */
+export type LegerFormat = "xlsx" | "pdf";
+
+/**
+ * Baca pilihan format dari query (?format=xlsx|pdf). Kosong = xlsx
+ * (pemanggil lama). Nilai lain -> null supaya route menolak dengan
+ * pesan jelas, bukan diam-diam mengunduh format yang salah.
+ */
+export function parseLegerFormat(raw: string | null | undefined): LegerFormat | null {
+  if (raw === null || raw === undefined || raw === "") return "xlsx";
+  const f = raw.trim().toLowerCase();
+  if (f === "xlsx" || f === "xls") return "xlsx";
+  if (f === "pdf") return "pdf";
+  return null;
+}
+
+/** Nama file unduhan, mis. "leger-tka-bahasa-indonesia-sd-negeri-talang.xlsx" / ".pdf". */
+export function legerFilename(title: string, schoolName: string, format: LegerFormat = "xlsx"): string {
   const slug = (s: string) =>
     s
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, "")
       .slice(0, 60) || "leger";
-  return `leger-${slug(title)}-${slug(schoolName)}.xlsx`;
+  return `leger-${slug(title)}-${slug(schoolName)}.${format}`;
 }

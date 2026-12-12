@@ -7,10 +7,47 @@ import { normalizeRombel } from "@/lib/student-identity";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+/**
+ * Pengawasan langsung + log anti-kecurangan.
+ * Filter per lembaga/sekolah terdaftar: ?schoolId=<id> (admin: sekolah
+ * mana pun atau semua bila kosong; guru: hanya sekolahnya sendiri,
+ * sekolah lain ditolak 403) atau ?schoolId=none (admin, siswa tanpa
+ * sekolah). Filter berlaku untuk tabel pengawasan DAN log pelanggaran.
+ */
+export async function GET(req: Request) {
   const me = await requireUser(["admin", "guru"]);
   if (me instanceof Response) return me;
   const classes = await visibleClasses(me);
+  const rawSchool = new URL(req.url).searchParams.get("schoolId");
+  let filterSchoolId: number | null = null;
+  let filterNone = false;
+  if (rawSchool === "none") {
+    if (me.role !== "admin") {
+      return NextResponse.json(
+        { error: "Akun guru hanya dapat memantau sekolahnya sendiri." },
+        { status: 403 }
+      );
+    }
+    filterNone = true;
+  } else if (rawSchool) {
+    filterSchoolId = Number(rawSchool);
+    if (!Number.isInteger(filterSchoolId) || filterSchoolId <= 0) {
+      return NextResponse.json({ error: "Sekolah tidak valid." }, { status: 400 });
+    }
+    if (me.role === "guru" && filterSchoolId !== (me.schoolId ?? null)) {
+      return NextResponse.json(
+        { error: "Akun guru hanya dapat memantau sekolahnya sendiri." },
+        { status: 403 }
+      );
+    }
+  }
+  // Klausa filter sekolah bersama untuk kedua query (param dinamis).
+  const schoolClause = (startIdx: number): { clause: string; params: unknown[] } => {
+    if (filterNone) return { clause: " AND s.school_id IS NULL", params: [] };
+    if (filterSchoolId !== null)
+      return { clause: ` AND s.school_id = $${startIdx}`, params: [filterSchoolId] };
+    return { clause: "", params: [] };
+  };
   // Daftar attempt + log pelanggaran independen — jalankan serentak.
   // (Dipanggil tiap 10 detik oleh halaman monitoring, jadi penghematan
   // di sini terasa di setiap refresh otomatis.)
@@ -20,6 +57,8 @@ export async function GET() {
     student_name: string;
     nis: string;
     rombel: string;
+    school_id: number | null;
+    school_name: string | null;
     schedule_title: string;
     package_title: string;
     status: string;
@@ -31,28 +70,33 @@ export async function GET() {
     question_count: string;
   }>(
     me.role === "admin"
-      ? `SELECT a.id, a.student_id, s.name AS student_name, s.nis, s.rombel,
+      ? `SELECT a.id, a.student_id, s.name AS student_name, s.nis, s.rombel, s.school_id, sch.name AS school_name,
               sc.title AS schedule_title, p.title AS package_title, a.status, a.answers,
               a.score, a.started_at, a.finished_at,
               (SELECT COUNT(*) FROM violation_logs v WHERE v.attempt_id = a.id) AS violation_count,
               (SELECT COUNT(*) FROM questions q WHERE q.package_id = sc.package_id) AS question_count
          FROM attempts a
          JOIN students s ON s.id = a.student_id
+         LEFT JOIN schools sch ON sch.id = s.school_id
          JOIN schedules sc ON sc.id = a.schedule_id
          JOIN packages p ON p.id = sc.package_id
+         WHERE TRUE${schoolClause(1).clause}
          ORDER BY a.started_at DESC`
-      : `SELECT a.id, a.student_id, s.name AS student_name, s.nis, s.rombel,
+      : `SELECT a.id, a.student_id, s.name AS student_name, s.nis, s.rombel, s.school_id, sch.name AS school_name,
               sc.title AS schedule_title, p.title AS package_title, a.status, a.answers,
               a.score, a.started_at, a.finished_at,
               (SELECT COUNT(*) FROM violation_logs v WHERE v.attempt_id = a.id) AS violation_count,
               (SELECT COUNT(*) FROM questions q WHERE q.package_id = sc.package_id) AS question_count
          FROM attempts a
          JOIN students s ON s.id = a.student_id
+         LEFT JOIN schools sch ON sch.id = s.school_id
          JOIN schedules sc ON sc.id = a.schedule_id
          JOIN packages p ON p.id = sc.package_id
-         WHERE s.rombel = ANY($1) AND s.school_id IS NOT DISTINCT FROM $2
+         WHERE s.rombel = ANY($1) AND s.school_id IS NOT DISTINCT FROM $2${schoolClause(3).clause}
          ORDER BY a.started_at DESC`,
-    me.role === "admin" ? [] : [classes, me.schoolId ?? null]
+    me.role === "admin"
+      ? schoolClause(1).params
+      : [classes, me.schoolId ?? null, ...schoolClause(3).params]
   );
 
   const logsP = query<{
@@ -60,23 +104,30 @@ export async function GET() {
     attempt_id: number;
     student_name: string;
     rombel: string;
+    school_id: number | null;
+    school_name: string | null;
     type: string;
     detail: string | null;
     created_at: string;
   }>(
     me.role === "admin"
-      ? `SELECT v.id, v.attempt_id, s.name AS student_name, s.rombel, v.type, v.detail, v.created_at
+      ? `SELECT v.id, v.attempt_id, s.name AS student_name, s.rombel, s.school_id, sch.name AS school_name, v.type, v.detail, v.created_at
          FROM violation_logs v
          JOIN attempts a ON a.id = v.attempt_id
          JOIN students s ON s.id = a.student_id
+         LEFT JOIN schools sch ON sch.id = s.school_id
+         WHERE TRUE${schoolClause(1).clause}
          ORDER BY v.created_at DESC LIMIT 50`
-      : `SELECT v.id, v.attempt_id, s.name AS student_name, s.rombel, v.type, v.detail, v.created_at
+      : `SELECT v.id, v.attempt_id, s.name AS student_name, s.rombel, s.school_id, sch.name AS school_name, v.type, v.detail, v.created_at
          FROM violation_logs v
          JOIN attempts a ON a.id = v.attempt_id
          JOIN students s ON s.id = a.student_id
-         WHERE s.rombel = ANY($1) AND s.school_id IS NOT DISTINCT FROM $2
+         LEFT JOIN schools sch ON sch.id = s.school_id
+         WHERE s.rombel = ANY($1) AND s.school_id IS NOT DISTINCT FROM $2${schoolClause(3).clause}
          ORDER BY v.created_at DESC LIMIT 50`,
-    me.role === "admin" ? [] : [classes, me.schoolId ?? null]
+    me.role === "admin"
+      ? schoolClause(1).params
+      : [classes, me.schoolId ?? null, ...schoolClause(3).params]
   );
 
   const [attempts, logs] = await Promise.all([attemptsP, logsP]);

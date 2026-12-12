@@ -6,18 +6,22 @@ import {
   buildLegerTitle,
   formatTanggalIndonesia,
   legerFilename,
+  parseLegerFormat,
   rankLegerRows,
   type LegerRowInput,
 } from "@/lib/leger";
 import { buildLegerXlsx } from "@/lib/leger-xlsx";
+import { buildLegerPdf } from "@/lib/leger-pdf";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 /**
- * GET /api/results/leger?packageId=...&schoolId=...
+ * GET /api/results/leger?packageId=...&schoolId=...&format=xlsx|pdf
  *
- * Unduh Leger Excel (.xlsx) — SATU paket soal + SATU sekolah.
+ * Unduh Leger — SATU pilihan format: Excel (.xlsx) atau PDF, kertas F4
+ * landscape untuk keduanya (Excel memakai kode Folio terdekat, PDF
+ * persis 210 x 330 mm). SATU paket soal + SATU sekolah.
  * Matematika dan Bahasa Indonesia tidak pernah dicampur: packageId wajib.
  * - Admin: boleh memilih sekolah (schoolId); bila tidak dipilih, dipakai
  *   sekolah dari hasil ujian pertama paket itu.
@@ -32,6 +36,13 @@ export async function GET(req: Request) {
   const me = await requireUser(["admin", "guru"]);
   if (me instanceof Response) return me;
   const sp = new URL(req.url).searchParams;
+  const format = parseLegerFormat(sp.get("format"));
+  if (format === null) {
+    return NextResponse.json(
+      { error: "Format unduhan tidak dikenal. Pilih Excel (.xlsx) atau PDF." },
+      { status: 400 }
+    );
+  }
   const packageId = Number(sp.get("packageId"));
   if (!packageId || Number.isNaN(packageId)) {
     return NextResponse.json(
@@ -61,11 +72,23 @@ export async function GET(req: Request) {
     if (asked && Number(asked) !== schoolId) {
       return NextResponse.json({ error: "Akun sekolah hanya dapat mengunduh leger sekolahnya sendiri." }, { status: 403 });
     }
+  } else if (sp.get("schoolId") === "none") {
+    // Data lama: siswa yang belum terhubung ke sekolah mana pun.
+    schoolId = null;
   } else if (sp.get("schoolId")) {
     schoolId = Number(sp.get("schoolId"));
+    if (!Number.isInteger(schoolId) || schoolId <= 0) {
+      return NextResponse.json({ error: "Sekolah tidak valid." }, { status: 400 });
+    }
+    const sc = await query<{ id: number }>(`SELECT id FROM schools WHERE id = $1`, [schoolId]);
+    if (!sc.rows[0]) {
+      return NextResponse.json({ error: "Sekolah tidak ditemukan." }, { status: 404 });
+    }
   }
-  if (schoolId === null) {
-    // Admin tanpa pilihan sekolah: pakai sekolah dari hasil pertama paket ini.
+  if (schoolId === null && me.role === "admin" && !sp.get("schoolId")) {
+    // Admin tanpa pilihan sekolah sama sekali (pemanggil lama): pakai
+    // sekolah dari hasil pertama paket ini. UI sekarang selalu mengirim
+    // pilihan sekolah (termasuk "none" untuk data lama tanpa sekolah).
     const first = await query<{ school_id: number | null }>(
       `SELECT s.school_id FROM attempts a
          JOIN students s ON s.id = a.student_id
@@ -149,16 +172,27 @@ export async function GET(req: Request) {
   const ranked = rankLegerRows(perStudent);
 
   const title = buildLegerTitle(pkg.subject, pkg.title);
-  const buf = await buildLegerXlsx({
-    title,
-    schoolName,
-    dateLabel,
-    rows: ranked,
-  });
+  // Excel dan PDF memakai data berperingkat yang sama persis (ranked).
+  let buf: Buffer;
+  try {
+    buf =
+      format === "pdf"
+        ? await buildLegerPdf({ title, schoolName, dateLabel, rows: ranked })
+        : await buildLegerXlsx({ title, schoolName, dateLabel, rows: ranked });
+  } catch (e) {
+    console.error("[leger] gagal membuat file", format, e);
+    return NextResponse.json(
+      { error: `Gagal membuat file leger ${format === "pdf" ? "PDF" : "Excel"}. Coba lagi, atau pilih format lain.` },
+      { status: 500 }
+    );
+  }
   return new Response(buf as unknown as BodyInit, {
     headers: {
-      "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      "Content-Disposition": `attachment; filename="${legerFilename(title, schoolName)}"`,
+      "Content-Type":
+        format === "pdf"
+          ? "application/pdf"
+          : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "Content-Disposition": `attachment; filename="${legerFilename(title, schoolName, format)}"`,
       "Content-Length": String(buf.length),
     },
   });

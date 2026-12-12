@@ -1,8 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { api } from "@/lib/client";
-import { displayRombel } from "@/lib/student-identity";
+import { api, formatDateTime } from "@/lib/client";
 
 interface StaffUser {
   id: number;
@@ -10,7 +9,22 @@ interface StaffUser {
   username: string;
   role: string;
   locked: boolean;
+  school_id: number | null;
+  school_name: string | null;
   classes: string[];
+}
+
+interface StudentLogin {
+  user_id: number;
+  student_id: number | null;
+  name: string;
+  username: string;
+  nis: string | null;
+  rombel: string | null;
+  school_id: number | null;
+  school_name: string | null;
+  locked: boolean;
+  created_at: string;
 }
 
 interface TeacherAssign {
@@ -42,6 +56,12 @@ export default function SekolahPage() {
   const [newSchoolAddress, setNewSchoolAddress] = useState("");
   const [assignSchool, setAssignSchool] = useState<Record<number, string>>({});
   const [busy, setBusy] = useState(false);
+  // Edit sekolah (nama + alamat)
+  const [editSchool, setEditSchool] = useState<{ id: number; name: string; address: string } | null>(null);
+  // Tab Akun Petugas / Data Siswa yang Login
+  const [petugasTab, setPetugasTab] = useState<"petugas" | "siswa-login">("petugas");
+  const [studentLogins, setStudentLogins] = useState<StudentLogin[]>([]);
+  const [loginSchoolFilter, setLoginSchoolFilter] = useState("");
 
   // Modal tambah/ubah petugas
   const [modal, setModal] = useState<null | { editId?: number }>(null);
@@ -49,6 +69,7 @@ export default function SekolahPage() {
   const [fUsername, setFUsername] = useState("");
   const [fPassword, setFPassword] = useState("");
   const [fRole, setFRole] = useState("guru");
+  const [fSchoolId, setFSchoolId] = useState("");
   const [fClasses, setFClasses] = useState<string[]>([]);
   const [fNewClass, setFNewClass] = useState("");
 
@@ -114,6 +135,7 @@ export default function SekolahPage() {
     setFUsername("");
     setFPassword("");
     setFRole("guru");
+    setFSchoolId("");
     setFClasses([]);
     setFNewClass("");
     setModal({});
@@ -124,6 +146,7 @@ export default function SekolahPage() {
     setFUsername(u.username);
     setFPassword("");
     setFRole(u.role);
+    setFSchoolId(u.school_id ? String(u.school_id) : "");
     setFClasses(u.classes);
     setFNewClass("");
     setModal({ editId: u.id });
@@ -234,6 +257,7 @@ export default function SekolahPage() {
             name: fName,
             role: fRole,
             password: fPassword || undefined,
+            school_id: fRole === "guru" && fSchoolId ? Number(fSchoolId) : null,
             classes: fRole === "guru" ? fClasses : [],
           }),
         });
@@ -246,6 +270,7 @@ export default function SekolahPage() {
             username: fUsername,
             password: fPassword,
             role: fRole,
+            school_id: fRole === "guru" && fSchoolId ? Number(fSchoolId) : undefined,
             classes: fRole === "guru" ? fClasses : [],
           }),
         });
@@ -358,15 +383,67 @@ export default function SekolahPage() {
     }
   }
 
+  async function loadStudentLogins(schoolFilter: string) {
+    try {
+      const q = schoolFilter ? `?schoolId=${encodeURIComponent(schoolFilter)}` : "";
+      const d = await api<{ studentLogins: StudentLogin[] }>(`/api/student-logins${q}`);
+      setStudentLogins(d.studentLogins);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Gagal memuat data siswa yang login.");
+    }
+  }
+
+  function openSiswaLoginTab() {
+    setPetugasTab("siswa-login");
+    loadStudentLogins(loginSchoolFilter);
+  }
+
+  async function saveEditSchool(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editSchool) return;
+    setErr("");
+    setMsg("");
+    try {
+      await api(`/api/schools/${editSchool.id}`, {
+        method: "PUT",
+        body: JSON.stringify({ name: editSchool.name, address: editSchool.address }),
+      });
+      setMsg("Sekolah diperbarui.");
+      setEditSchool(null);
+      await load();
+    } catch (er) {
+      setErr(er instanceof Error ? er.message : "Gagal mengubah sekolah.");
+    }
+  }
+
+  async function deleteSchool(sch: { id: number; name: string; student_count: number; teacher_name: string | null }) {
+    if (
+      !confirm(
+        `Hapus sekolah "${sch.name}"?\n\nSekolah hanya bisa dihapus bila sudah tidak punya siswa, guru, paket, dan jadwal. Bila masih ada data terkait, penghapusan akan ditolak dan datanya tidak ikut terhapus.`
+      )
+    )
+      return;
+    setErr("");
+    setMsg("");
+    try {
+      await api(`/api/schools/${sch.id}`, { method: "DELETE" });
+      setMsg(`Sekolah "${sch.name}" dihapus.`);
+      if (editSchool?.id === sch.id) setEditSchool(null);
+      await load();
+    } catch (er) {
+      setErr(er instanceof Error ? er.message : "Gagal menghapus sekolah.");
+    }
+  }
+
   return (
     <div>
-      <h2>1. Data Sekolah &amp; Pengguna — {settings.app_title || "TKA SIMULATOR"}</h2>
+      <h2>Data Sekolah &amp; Pengguna — {settings.app_title || "TKA SIMULATOR"}</h2>
       {isAdmin && (
         <div className="card">
           <h3>Sekolah (TKA v2 — 1 guru = 1 sekolah, Kelas VI, ~38 sekolah)</h3>
           <div className="table-wrap">
             <table>
-              <thead><tr><th>Sekolah</th><th>Guru</th><th>Siswa</th><th>Tetapkan Guru</th></tr></thead>
+              <thead><tr><th>Sekolah</th><th>Guru</th><th>Siswa</th><th>Tetapkan Guru</th><th>Aksi</th></tr></thead>
               <tbody>
                 {schools.map((s) => (
                   <tr key={s.id}>
@@ -380,11 +457,25 @@ export default function SekolahPage() {
                       </select>
                       <button className="btn btn-sm" disabled={!assignSchool[s.id]} onClick={async () => { try { await api(`/api/users/${assignSchool[s.id]}`, { method: "PUT", body: JSON.stringify({ school_id: s.id }) }); setMsg("Guru ditetapkan ke sekolah."); await load(); } catch (e) { setErr(e instanceof Error ? e.message : "Gagal menetapkan guru."); } }}>Tetapkan</button>
                     </td>
+                    <td>
+                      <div className="btn-row">
+                        <button className="btn btn-sm" onClick={() => setEditSchool({ id: s.id, name: s.name, address: s.address ?? "" })}>Ubah</button>
+                        <button className="btn btn-sm btn-danger" onClick={() => deleteSchool(s)}>Hapus</button>
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
+          {editSchool && (
+            <form className="form-inline mt" onSubmit={saveEditSchool}>
+              <div className="form-row"><label>Nama Sekolah</label><input className="input" value={editSchool.name} onChange={(e) => setEditSchool({ ...editSchool, name: e.target.value })} required /></div>
+              <div className="form-row"><label>Alamat</label><input className="input" value={editSchool.address} onChange={(e) => setEditSchool({ ...editSchool, address: e.target.value })} /></div>
+              <button className="btn btn-primary" type="submit">Simpan Sekolah</button>
+              <button className="btn" type="button" onClick={() => setEditSchool(null)}>Batal</button>
+            </form>
+          )}
           <form className="form-inline mt" onSubmit={async (e) => { e.preventDefault(); try { await api("/api/schools", { method: "POST", body: JSON.stringify({ name: newSchoolName, address: newSchoolAddress }) }); setNewSchoolName(""); setNewSchoolAddress(""); setMsg("Sekolah dibuat."); await load(); } catch (er) { setErr(er instanceof Error ? er.message : "Gagal membuat sekolah."); } }}>
             <div className="form-row"><label>Nama Sekolah Baru</label><input className="input" value={newSchoolName} onChange={(e) => setNewSchoolName(e.target.value)} placeholder="cth. SD Negeri 2 Talang" required /></div>
             <div className="form-row"><label>Alamat (opsional)</label><input className="input" value={newSchoolAddress} onChange={(e) => setNewSchoolAddress(e.target.value)} /></div>
@@ -537,50 +628,144 @@ export default function SekolahPage() {
       )}
 
       <div className="card">
-        <h3>Akun Petugas</h3>
-        <button className="btn btn-primary mb" onClick={openAdd}>
-          + Tambah Petugas
-        </button>
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Nama</th>
-                <th>Username</th>
-                <th>Peran</th>
-                <th>Kelas</th>
-                <th>Aksi</th>
-              </tr>
-            </thead>
-            <tbody>
-              {users.map((u) => (
-                <tr key={u.id}>
-                  <td>{u.name}</td>
-                  <td>@{u.username}</td>
-                  <td>
-                    {u.role === "admin"
-                      ? "Admin"
-                      : `Guru${u.classes.length ? ` ${u.classes.map(displayRombel).join(", ")}` : ""}`}
-                  </td>
-                  <td>{u.classes.join(", ") || "—"}</td>
-                  <td>
-                    <div className="btn-row">
-                      <button className="btn btn-sm" onClick={() => openEdit(u)}>
-                        Ubah
-                      </button>
-                      <button
-                        className="btn btn-sm btn-danger"
-                        onClick={() => deleteUser(u.id, u.name)}
-                      >
-                        Hapus
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="btn-row mb" role="tablist" aria-label="Akun Petugas dan Data Siswa yang Login">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={petugasTab === "petugas"}
+            className={`btn${petugasTab === "petugas" ? " btn-primary" : ""}`}
+            onClick={() => setPetugasTab("petugas")}
+          >
+            Akun Petugas
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={petugasTab === "siswa-login"}
+            className={`btn${petugasTab === "siswa-login" ? " btn-primary" : ""}`}
+            onClick={openSiswaLoginTab}
+          >
+            Data Siswa yang Login
+          </button>
         </div>
+
+        {petugasTab === "petugas" ? (
+          <>
+            <h3>Akun Petugas</h3>
+            <p className="hint">
+              Hanya akun admin dan guru/sekolah. Siswa yang pernah login tidak
+              tampil di sini — lihat tab Data Siswa yang Login.
+            </p>
+            <button className="btn btn-primary mb" onClick={openAdd}>
+              + Tambah Petugas
+            </button>
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Nama</th>
+                    <th>Username</th>
+                    <th>Nama Sekolah</th>
+                    <th>Kelas</th>
+                    <th>Aksi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {users.map((u) => (
+                    <tr key={u.id}>
+                      <td>{u.name}</td>
+                      <td>@{u.username}</td>
+                      <td>
+                        {u.role === "admin"
+                          ? "Semua sekolah"
+                          : u.school_name ?? "— (belum ditetapkan)"}
+                      </td>
+                      <td>{u.classes.join(", ") || "—"}</td>
+                      <td>
+                        <div className="btn-row">
+                          <button className="btn btn-sm" onClick={() => openEdit(u)}>
+                            Ubah
+                          </button>
+                          <button
+                            className="btn btn-sm btn-danger"
+                            onClick={() => deleteUser(u.id, u.name)}
+                          >
+                            Hapus
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
+        ) : (
+          <>
+            <h3>Data Siswa yang Login</h3>
+            <p className="hint">
+              Siswa yang pernah masuk dengan nama + kelas. Akun ini dibuat
+              otomatis saat siswa pertama kali login dan terpisah dari Akun
+              Petugas.
+            </p>
+            <div className="form-row">
+              <label>Filter Nama Sekolah</label>
+              <select
+                className="select"
+                value={loginSchoolFilter}
+                onChange={(e) => {
+                  setLoginSchoolFilter(e.target.value);
+                  loadStudentLogins(e.target.value);
+                }}
+              >
+                <option value="">— Semua sekolah —</option>
+                {schools.map((sch) => (
+                  <option key={sch.id} value={sch.id}>
+                    {sch.name}
+                  </option>
+                ))}
+                <option value="none">Tanpa sekolah (data lama)</option>
+              </select>
+            </div>
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Nama Siswa</th>
+                    <th>No. Peserta</th>
+                    <th>Nama Sekolah</th>
+                    <th>Rombel</th>
+                    <th>Status</th>
+                    <th>Pertama Login</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {studentLogins.map((sl) => (
+                    <tr key={sl.user_id}>
+                      <td>{sl.name}</td>
+                      <td>{sl.nis ?? "—"}</td>
+                      <td>{sl.school_name ?? "—"}</td>
+                      <td>{sl.rombel ?? "—"}</td>
+                      <td>
+                        {sl.locked ? (
+                          <span className="badge badge-red">Dikunci</span>
+                        ) : (
+                          <span className="badge badge-green">Aktif</span>
+                        )}
+                      </td>
+                      <td>{formatDateTime(sl.created_at)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            {studentLogins.length === 0 && (
+              <p className="muted mt">
+                Belum ada siswa yang login untuk filter sekolah ini.
+              </p>
+            )}
+          </>
+        )}
       </div>
 
       <div className="card">
@@ -757,6 +942,27 @@ export default function SekolahPage() {
                   <option value="admin">Admin</option>
                 </select>
               </div>
+              {fRole === "guru" && (
+                <div className="form-row">
+                  <label>Nama Sekolah</label>
+                  <select
+                    className="select"
+                    value={fSchoolId}
+                    onChange={(e) => setFSchoolId(e.target.value)}
+                  >
+                    <option value="">— Belum ditetapkan —</option>
+                    {schools.map((sch) => (
+                      <option key={sch.id} value={sch.id}>
+                        {sch.name}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="hint">
+                    Satu guru = satu sekolah. Guru hanya melihat siswa dan
+                    hasil sekolahnya.
+                  </p>
+                </div>
+              )}
               {fRole === "guru" && (
                 <div className="form-row">
                   <label>Kelas yang Diampu</label>

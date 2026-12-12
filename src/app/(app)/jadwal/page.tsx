@@ -138,7 +138,7 @@ export default function JadwalPage() {
 
   return (
     <div>
-      <h2>4. Jadwal, Sesi &amp; Token</h2>
+      <h2>Jadwal, Sesi &amp; Token</h2>
       <p className="page-sub">
         Buat jadwal ujian untuk kelas Anda. Siswa masuk dengan token jadwal
         kelasnya.

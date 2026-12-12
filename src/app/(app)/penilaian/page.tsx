@@ -11,6 +11,8 @@ interface ResultRow {
   student_name: string;
   nis: string;
   rombel: string;
+  school_id: number | null;
+  school_name: string | null;
   schedule_title: string;
   package_title: string;
   package_id: number;
@@ -78,6 +80,7 @@ export default function PenilaianPage() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [pkgId, setPkgId] = useState("");
   const [schoolId, setSchoolId] = useState("");
+  const [legerFormat, setLegerFormat] = useState<"xlsx" | "pdf">("xlsx");
   const [analysis, setAnalysis] = useState<{
     totalAttempts: number;
     items: AnalysisItem[];
@@ -144,18 +147,22 @@ export default function PenilaianPage() {
 
   function downloadLeger() {
     if (!pkgId) {
-      setErr("Pilih paket soal dulu — leger dibuat per paket soal, supaya Matematika dan Bahasa Indonesia tidak tercampur.");
+      setErr("Pilih nama paket soal dulu — leger dibuat per paket soal, supaya Matematika dan Bahasa Indonesia tidak tercampur.");
+      return;
+    }
+    if (isAdmin && !schoolId) {
+      setErr("Pilih nama sekolah dulu — leger dibuat per sekolah, supaya hasil antar-sekolah tidak tercampur.");
       return;
     }
     setErr("");
-    const q = new URLSearchParams({ packageId: pkgId });
+    const q = new URLSearchParams({ packageId: pkgId, format: legerFormat });
     if (schoolId) q.set("schoolId", schoolId);
     window.open(`/api/results/leger?${q.toString()}`, "_blank");
   }
 
   return (
     <div>
-      <h2>6. Penilaian, Analisis &amp; Leger</h2>
+      <h2>Penilaian, Analisis &amp; Leger</h2>
       <p className="page-sub">
         Nilai dihitung otomatis dari bobot soal saat siswa mengirim jawaban.
       </p>
@@ -166,10 +173,11 @@ export default function PenilaianPage() {
         <h3>Hasil Ujian</h3>
         <p className="hint">
           Leger diunduh per paket soal dan per sekolah — Matematika dan Bahasa
-          Indonesia tidak dicampur. Pilih paket soal dulu, baru unduh leger Excel-nya.
+          Indonesia tidak dicampur. Pilih paket soal dan format unduhannya
+          (Excel atau PDF, kertas F4), baru unduh legernya.
         </p>
         <div className="form-row">
-          <label>Paket Soal (Mapel)</label>
+          <label>Filter Nama Paket Soal</label>
           <select
             className="select"
             value={pkgId}
@@ -185,23 +193,42 @@ export default function PenilaianPage() {
         </div>
         {isAdmin && (
           <div className="form-row">
-            <label>Sekolah</label>
+            <label>Filter Nama Sekolah</label>
             <select
               className="select"
               value={schoolId}
               onChange={(e) => pickSchool(e.target.value)}
             >
-              <option value="">— Semua sekolah —</option>
+              <option value="">— Pilih sekolah —</option>
               {schools.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}
                 </option>
               ))}
+              <option value="none">Tanpa sekolah (data lama)</option>
             </select>
           </div>
         )}
-        <button className="btn btn-primary mb" onClick={downloadLeger} disabled={!pkgId}>
-          Unduh Leger (Excel)
+        {!isAdmin && (
+          <p className="hint">Leger sekolah Anda sendiri.</p>
+        )}
+        <div className="form-row">
+          <label>Format Unduhan</label>
+          <select
+            className="select"
+            value={legerFormat}
+            onChange={(e) => setLegerFormat(e.target.value as "xlsx" | "pdf")}
+          >
+            <option value="xlsx">Excel (.xlsx)</option>
+            <option value="pdf">PDF</option>
+          </select>
+        </div>
+        <button
+          className="btn btn-primary mb"
+          onClick={downloadLeger}
+          disabled={!pkgId || (isAdmin && !schoolId)}
+        >
+          Unduh Leger
         </button>
         <div className="table-wrap">
           <table>
@@ -209,6 +236,7 @@ export default function PenilaianPage() {
               <tr>
                 <th>Nama</th>
                 <th>NIS</th>
+                <th>Nama Sekolah</th>
                 <th>Rombel</th>
                 <th>Ujian</th>
                 <th>Nilai</th>
@@ -221,6 +249,7 @@ export default function PenilaianPage() {
                 <tr key={r.id}>
                   <td>{r.student_name}</td>
                   <td>{r.nis}</td>
+                  <td>{r.school_name ?? "—"}</td>
                   <td>{r.rombel}</td>
                   <td>{r.schedule_title}</td>
                   <td>

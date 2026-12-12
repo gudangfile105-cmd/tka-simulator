@@ -58,7 +58,19 @@ export async function PUT(
       { status: 400 }
     );
   }
+  if (u.role === "siswa") {
+    return NextResponse.json(
+      { error: "Akun ini akun siswa yang pernah login, bukan Akun Petugas. Kelola lewat tab Data Siswa yang Login / Data Siswa." },
+      { status: 400 }
+    );
+  }
   const schoolId = body.school_id === null ? null : body.school_id ? Number(body.school_id) : u.school_id;
+  if (schoolId !== null) {
+    const sc = await query(`SELECT id FROM schools WHERE id = $1`, [schoolId]);
+    if (sc.rows.length === 0) {
+      return NextResponse.json({ error: "Sekolah tidak ditemukan." }, { status: 400 });
+    }
+  }
   await query(`UPDATE users SET name = $1, role = $2, locked = $3, school_id = $4 WHERE id = $5`, [
     name,
     role,
@@ -92,6 +104,13 @@ export async function DELETE(
   const me = await requireUser(["admin"]);
   if (me instanceof Response) return me;
   const { id } = await params;
+  const target = await getUser(id);
+  if (target?.role === "siswa") {
+    return NextResponse.json(
+      { error: "Akun siswa tidak dihapus lewat Akun Petugas. Hapus lewat Data Siswa bila memang perlu." },
+      { status: 400 }
+    );
+  }
   if (Number(id) === me.id) {
     return NextResponse.json(
       { error: "Akun sendiri tidak bisa dihapus." },

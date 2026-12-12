@@ -9,15 +9,15 @@ import { displayRombel } from "@/lib/student-identity";
 
 const MENUS: { href: string; label: string; labelGuru?: string; roles: string[] }[] = [
   { href: "/dashboard", label: "Beranda & Ringkasan", roles: ["admin", "guru", "siswa"] },
-  { href: "/sekolah", label: "1. Data Sekolah & Pengguna", roles: ["admin"] },
-  { href: "/siswa", label: "2. Data Siswa & Kartu Ujian", roles: ["admin", "guru"] },
+  { href: "/sekolah", label: "Data Sekolah & Pengguna", roles: ["admin"] },
+  { href: "/siswa", label: "Data Siswa & Kartu Ujian", roles: ["admin", "guru"] },
   // Akun guru/sekolah (2026-12-10): menunya "Bank Soal, Kunci &
   // Pembahasan" — hanya melihat paket admin (baca saja), tanpa generate.
   // Admin tetap "Bank Soal & Multimedia" dengan semua fiturnya.
-  { href: "/bank-soal", label: "3. Bank Soal & Multimedia", labelGuru: "3. Bank Soal, Kunci & Pembahasan", roles: ["admin", "guru"] },
-  { href: "/jadwal", label: "4. Jadwal, Sesi & Token", roles: ["admin", "guru"] },
-  { href: "/monitoring", label: "5. Live Monitoring & Anti-Curang", roles: ["admin", "guru"] },
-  { href: "/penilaian", label: "6. Penilaian, Analisis & Leger", roles: ["admin", "guru"] },
+  { href: "/bank-soal", label: "Bank Soal & Multimedia", labelGuru: "Bank Soal, Kunci & Pembahasan", roles: ["admin", "guru"] },
+  { href: "/jadwal", label: "Jadwal, Sesi & Token", roles: ["admin", "guru"] },
+  { href: "/monitoring", label: "Live Monitoring & Anti-Curang", roles: ["admin", "guru"] },
+  { href: "/penilaian", label: "Penilaian, Analisis & Leger", roles: ["admin", "guru"] },
   { href: "/sinkronisasi", label: "Sinkronisasi Offline (.JSON)", roles: ["admin"] },
   { href: "/ujian", label: "Ujian Saya", roles: ["siswa"] },
 ];
@@ -126,11 +126,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               href={m.href}
               className={`nav-link${pathname === m.href ? " active" : ""}`}
             >
-              {/* Akun guru melihat menu tanpa nomor urut ("2. Data Siswa…" → "Data Siswa…"),
-                  dan label khusus untuk Bank Soal. */}
-              {user.role === "guru"
-                ? (m.labelGuru ?? m.label).replace(/^\d+\.\s*/, "")
-                : m.label}
+              {/* Akun guru memakai label khusus untuk Bank Soal. */}
+              {user.role === "guru" ? (m.labelGuru ?? m.label) : m.label}
             </Link>
           ))}
         </nav>
