@@ -9,6 +9,28 @@
 
 export const DEFAULT_APP_TITLE = "TKA SIMULATOR";
 
+/**
+ * Sub judul bawaan (teks kecil di bawah logo) bila admin belum pernah
+ * mengisinya di Profil Sekolah. Bila admin mengosongkannya, sub judul
+ * tidak ditampilkan sama sekali.
+ */
+export const DEFAULT_SUB_TITLE = "Tes Kemampuan Akademik \u2022 Kelas VI";
+
+/** Panjang maksimum sub judul (karakter). */
+export const SUB_TITLE_MAX_LENGTH = 100;
+
+/**
+ * Normalisasi sub judul: buang spasi di ujung dan rapikan spasi ganda.
+ * Kosong = tidak memakai sub judul (mengembalikan ""). Lebih dari
+ * SUB_TITLE_MAX_LENGTH karakter atau bukan string ditolak dengan null.
+ */
+export function normalizeSubTitle(v: unknown): string | null {
+  if (typeof v !== "string") return null;
+  const t = v.trim().replace(/\s+/g, " ");
+  if (t.length > SUB_TITLE_MAX_LENGTH) return null;
+  return t;
+}
+
 /** Panjang maksimum judul aplikasi (karakter). */
 export const APP_TITLE_MAX_LENGTH = 100;
 
@@ -49,7 +71,7 @@ export function normalizeLogoUrl(v: unknown): string | null {
 }
 
 /** Kunci settings yang boleh dibaca publik (tanpa login). */
-export const PUBLIC_SETTINGS_KEYS = ["app_title", "school_name", "logo_url"] as const;
+export const PUBLIC_SETTINGS_KEYS = ["app_title", "school_name", "logo_url", "sub_title"] as const;
 
 /**
  * Bentuk respons /api/public-settings dari baris-baris tabel settings.
@@ -58,10 +80,13 @@ export const PUBLIC_SETTINGS_KEYS = ["app_title", "school_name", "logo_url"] as 
  */
 export function publicSettingsFromRows(
   rows: { key: string; value: string }[]
-): { app_title: string; school_name: string; logo_url: string } {
+): { app_title: string; school_name: string; logo_url: string; sub_title: string } {
   let appTitle = DEFAULT_APP_TITLE;
   let schoolName = "";
   let logoUrl = "";
+  // Belum pernah diatur admin -> sub judul bawaan; sudah diatur lalu
+  // dikosongkan admin -> tetap kosong (tidak ditampilkan).
+  let subTitle = DEFAULT_SUB_TITLE;
   for (const row of rows) {
     if (row.key === "app_title") {
       const t = normalizeAppTitle(row.value);
@@ -70,8 +95,10 @@ export function publicSettingsFromRows(
       schoolName = row.value.trim();
     } else if (row.key === "logo_url") {
       logoUrl = normalizeLogoUrl(row.value) ?? "";
+    } else if (row.key === "sub_title") {
+      subTitle = normalizeSubTitle(row.value) ?? "";
     }
     // Kunci lain (gemini_api_key, gemini_model, ...) sengaja diabaikan.
   }
-  return { app_title: appTitle, school_name: schoolName, logo_url: logoUrl };
+  return { app_title: appTitle, school_name: schoolName, logo_url: logoUrl, sub_title: subTitle };
 }

@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { api } from "@/lib/client";
 import type { SessionUser } from "@/lib/auth";
 import { displayRombel } from "@/lib/student-identity";
+import { DEFAULT_SUB_TITLE } from "@/lib/app-title";
 
 const MENUS: { href: string; label: string; labelGuru?: string; roles: string[] }[] = [
   { href: "/dashboard", label: "Beranda & Ringkasan", roles: ["admin", "guru", "siswa"] },
@@ -61,6 +62,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   // admin menyimpan profil (event "app-title-changed"), jadi perubahan
   // langsung tampil di semua pengguna tanpa reload penuh / redeploy.
   const [appTitle, setAppTitle] = useState("TKA SIMULATOR");
+  const [subTitle, setSubTitle] = useState(DEFAULT_SUB_TITLE);
   const [logoUrl, setLogoUrl] = useState("");
   const [logoError, setLogoError] = useState(false);
   const pathname = usePathname();
@@ -69,10 +71,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let alive = true;
     const loadTitle = () =>
-      api<{ app_title: string; logo_url?: string }>("/api/public-settings")
+      api<{ app_title: string; logo_url?: string; sub_title?: string }>("/api/public-settings")
         .then((d) => {
           if (!alive) return;
           if (d.app_title?.trim()) setAppTitle(d.app_title.trim());
+          setSubTitle(d.sub_title?.trim() ?? "");
           setLogoUrl(d.logo_url?.trim() ?? "");
           setLogoError(false);
         })
@@ -123,9 +126,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     <div className="layout">
       <aside className="sidebar">
         <h1>{appTitle}</h1>
-        <div className="sub">{appTitle}</div>
         {logoUrl && !logoError && (
-          // Urutan tampil: judul -> teks -> logo 1:1 di bawahnya.
+          // Urutan tampil: judul -> logo 1:1 -> sub judul di bawah logo.
           // eslint-disable-next-line @next/next/no-img-element
           <img
             className="app-logo"
@@ -134,6 +136,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             onError={() => setLogoError(true)}
           />
         )}
+        {subTitle && <div className="sub">{subTitle}</div>}
         <nav>
           {menus.map((m) => (
             <Link

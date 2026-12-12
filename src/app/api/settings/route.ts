@@ -1,14 +1,15 @@
 import { NextResponse } from "next/server";
 import { query } from "@/lib/db";
 import { requireUser } from "@/lib/auth";
-import { normalizeAppTitle, normalizeLogoUrl } from "@/lib/app-title";
+import { normalizeAppTitle, normalizeLogoUrl, normalizeSubTitle } from "@/lib/app-title";
 
 export const dynamic = "force-dynamic";
 
 // app_title = judul aplikasi yang tampil di halaman login dan di semua
-// halaman pengguna; logo_url = link logo 1:1 di bawah judul + teksnya.
-// Keduanya diubah admin dari Profil Sekolah, tanpa deploy ulang.
-const KEYS = ["school_name", "school_address", "school_principal", "school_year", "app_title", "logo_url"];
+// halaman pengguna; logo_url = link logo 1:1 di bawah judul; sub_title =
+// teks kecil di bawah logo (urutan tampil: judul -> logo -> sub judul).
+// Ketiganya diubah admin dari Profil Sekolah, tanpa deploy ulang.
+const KEYS = ["school_name", "school_address", "school_principal", "school_year", "app_title", "logo_url", "sub_title"];
 
 /**
  * Kunci API Gemini (gemini_api_key) TIDAK PERNAH dikembalikan nilainya —
@@ -59,6 +60,17 @@ export async function PUT(req: Request) {
       );
     }
     body.logo_url = logo;
+  }
+  // Sub judul boleh kosong (tidak ditampilkan), maks. 100 karakter.
+  if (typeof body.sub_title === "string") {
+    const sub = normalizeSubTitle(body.sub_title);
+    if (sub === null) {
+      return NextResponse.json(
+        { error: "Sub judul terlalu panjang (maks. 100 karakter)." },
+        { status: 400 }
+      );
+    }
+    body.sub_title = sub;
   }
   for (const k of KEYS) {
     if (typeof body[k] === "string") {

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { api, formatDateTime } from "@/lib/client";
+import { DEFAULT_SUB_TITLE } from "@/lib/app-title";
 
 interface StaffUser {
   id: number;
@@ -42,6 +43,7 @@ export default function SekolahPage() {
     school_year: "",
     app_title: "TKA SIMULATOR",
     logo_url: "",
+    sub_title: DEFAULT_SUB_TITLE,
   });
   const [logoPreviewError, setLogoPreviewError] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -112,6 +114,9 @@ export default function SekolahPage() {
         school_year: s.settings.school_year ?? "",
         app_title: s.settings.app_title ?? "TKA SIMULATOR",
         logo_url: s.settings.logo_url ?? "",
+        // Belum pernah diatur -> tampilkan sub judul bawaan di form;
+        // sudah diatur lalu dikosongkan -> tetap kosong.
+        sub_title: s.settings.sub_title ?? DEFAULT_SUB_TITLE,
       });
       setLogoPreviewError(false);
       setAiKeyConfigured(s.settings.gemini_api_key_configured === "true");
@@ -523,21 +528,44 @@ export default function SekolahPage() {
             />
             <p className="hint">
               Tempel link gambar logo persegi (1:1), misalnya dari Supabase
-              Storage. Logo tampil di bawah judul dan teksnya, di panel
-              samping dan halaman login. Kosongkan bila tidak memakai logo.
+              Storage. Urutan tampilnya: judul, logo, lalu sub judul di
+              bawah logo, di panel samping dan halaman login. Kosongkan
+              bila tidak memakai logo.
             </p>
-            {settings.logo_url.trim() && !logoPreviewError && (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                className="logo-preview"
-                src={settings.logo_url.trim()}
-                alt="Pratinjau logo"
-                onError={() => setLogoPreviewError(true)}
-              />
-            )}
-            {settings.logo_url.trim() && logoPreviewError && (
-              <p className="hint">Pratinjau gagal dimuat — periksa link logonya.</p>
-            )}
+          </div>
+          <div className="form-row">
+            <label>Sub Judul</label>
+            <input
+              className="input"
+              value={settings.sub_title}
+              onChange={(e) => setSettings({ ...settings, sub_title: e.target.value })}
+              maxLength={100}
+              placeholder="cth. KKKS Kecamatan Rejoso"
+            />
+            <p className="hint">
+              Teks kecil di bawah logo, di panel samping dan halaman login.
+              Setelah disimpan, sub judul baru langsung terlihat semua
+              pengguna. Kosongkan bila tidak ingin menampilkan sub judul.
+            </p>
+            <div className="brand-preview">
+              <div className="brand-preview-title">{settings.app_title.trim() || "TKA SIMULATOR"}</div>
+              {settings.logo_url.trim() && !logoPreviewError && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  className="logo-preview"
+                  src={settings.logo_url.trim()}
+                  alt="Pratinjau logo"
+                  onError={() => setLogoPreviewError(true)}
+                />
+              )}
+              {settings.logo_url.trim() && logoPreviewError && (
+                <p className="hint">Pratinjau logo gagal dimuat — periksa link logonya.</p>
+              )}
+              {settings.sub_title.trim() && (
+                <div className="brand-preview-sub">{settings.sub_title.trim()}</div>
+              )}
+            </div>
+            <p className="hint">Pratinjau tampilan: judul, logo, sub judul.</p>
           </div>
           <div className="form-inline">
             <div className="form-row">

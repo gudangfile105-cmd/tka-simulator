@@ -67,7 +67,7 @@ a:hover { text-decoration: underline; }
 .sidebar h1 {
   font-size: 17px;
   font-weight: 900;
-  margin: 0 0 6px;
+  margin: 0 0 12px;
   color: var(--ink);
   line-height: 1.25;
   background: #fff;
@@ -254,13 +254,13 @@ label { display: block; font-size: 13px; font-weight: 800; margin-bottom: 4px; }
 @media (max-width: 900px) { .form-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .form-grid-4 { grid-template-columns: 1fr; } }
 
-/* ---------- Logo aplikasi 1:1 (judul -> teks -> logo) ---------- */
+/* ---------- Logo aplikasi 1:1 (judul -> logo -> sub judul) ---------- */
 .app-logo {
   display: block;
   width: 84px;
   height: 84px;
   object-fit: contain;
-  margin: 0 auto 16px;
+  margin: 0 auto 12px;
   background: #fff;
   border: var(--border-thick);
   border-radius: 12px;
@@ -272,19 +272,32 @@ label { display: block; font-size: 13px; font-weight: 800; margin-bottom: 4px; }
   width: 96px;
   height: 96px;
   object-fit: contain;
-  margin: 0 auto 18px;
+  margin: 10px auto 12px;
   background: #fff;
   border: var(--border-thick);
   border-radius: 14px;
   box-shadow: var(--shadow-sm);
   padding: 6px;
 }
+.brand-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+  margin-top: 8px;
+  padding: 14px;
+  background: var(--cream-soft, #fff7e8);
+  border: var(--border-med);
+  border-radius: 12px;
+}
+.brand-preview-title { font-size: 16px; font-weight: 900; }
+.brand-preview-sub { font-size: 13px; font-weight: 800; color: #4a2c14; }
 .logo-preview {
   display: block;
   width: 96px;
   height: 96px;
   object-fit: contain;
-  margin-top: 8px;
   background: #fff;
   border: var(--border-med);
   border-radius: 12px;
@@ -346,7 +359,7 @@ label { display: block; font-size: 13px; font-weight: 800; margin-bottom: 4px; }
   width: 100%;
   max-width: 400px;
 }
-.login-card h1 { font-size: 23px; font-weight: 900; margin: 0 0 4px; text-align: center; }
+.login-card h1 { font-size: 23px; font-weight: 900; margin: 0 0 6px; text-align: center; }
 .login-card .sub { color: var(--muted); font-size: 14px; font-weight: 700; margin: 0 0 20px; text-align: center; }
 
 /* ---------- Exam ---------- */

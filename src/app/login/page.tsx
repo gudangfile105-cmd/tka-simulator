@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/client";
+import { DEFAULT_SUB_TITLE } from "@/lib/app-title";
 
 type Tab = "siswa" | "petugas";
 
@@ -27,6 +28,7 @@ export default function LoginPage() {
   // Judul aplikasi — diambil dari server (diatur admin di Profil Sekolah),
   // tanpa login. Gagal dimuat = pakai judul bawaan, halaman tetap jalan.
   const [appTitle, setAppTitle] = useState("TKA SIMULATOR");
+  const [subTitle, setSubTitle] = useState(DEFAULT_SUB_TITLE);
   const [logoUrl, setLogoUrl] = useState("");
   const [logoError, setLogoError] = useState(false);
 
@@ -35,12 +37,13 @@ export default function LoginPage() {
     api<{ classes: string[]; schools?: { id: number; name: string }[] }>("/api/auth/classes")
       .then((d) => { setClasses(d.classes); if (d.schools) setSchools(d.schools); })
       .catch(() => setClasses([]));
-    api<{ app_title: string; logo_url?: string }>("/api/public-settings")
+    api<{ app_title: string; logo_url?: string; sub_title?: string }>("/api/public-settings")
       .then((d) => {
         if (d.app_title?.trim()) {
           setAppTitle(d.app_title.trim());
           document.title = d.app_title.trim();
         }
+        setSubTitle(d.sub_title?.trim() ?? "");
         setLogoUrl(d.logo_url?.trim() ?? "");
         setLogoError(false);
       })
@@ -87,9 +90,8 @@ export default function LoginPage() {
     <div className="login-wrap">
       <div className="login-card">
         <h1>{appTitle}</h1>
-        <p className="sub">Tes Kemampuan Akademik &bull; Kelas VI</p>
         {logoUrl && !logoError && (
-          // Urutan tampil: judul -> teks -> logo 1:1 di bawahnya.
+          // Urutan tampil: judul -> logo 1:1 -> sub judul di bawah logo.
           // eslint-disable-next-line @next/next/no-img-element
           <img
             className="login-logo"
@@ -98,6 +100,7 @@ export default function LoginPage() {
             onError={() => setLogoError(true)}
           />
         )}
+        {subTitle && <p className="sub">{subTitle}</p>}
 
         <div className="btn-row mb" role="tablist">
           <button
