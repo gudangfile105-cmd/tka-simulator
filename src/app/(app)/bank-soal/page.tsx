@@ -859,7 +859,7 @@ export default function BankSoalPage() {
                 key={q.id}
                 style={{
                   border: beingEdited
-                    ? "3px solid #ff8a00"
+                    ? "3px solid #ea580c"
                     : "1px solid var(--border)",
                   borderRadius: 8,
                   padding: 12,
@@ -876,7 +876,7 @@ export default function BankSoalPage() {
                 <span className="badge badge-blue">{typeLabel(q.type)}</span>{" "}
                 <span className="badge badge-blue">Bobot {Number(q.weight)}</span>
                 {beingEdited && (
-                  <span className="badge" style={{ background: "#ff8a00", color: "#fff" }}>
+                  <span className="badge" style={{ background: "#c2410c", color: "#fff" }}>
                     Sedang diubah
                   </span>
                 )}

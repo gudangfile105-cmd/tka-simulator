@@ -1,7 +1,7 @@
 /* ============================================================
    Halaman login TKA SIMULATOR — desain 3D edukatif (2026-12-13)
    HANYA halaman login. Tema halaman admin/guru/siswa setelah
-   login (globals.css "Setlist") tidak diubah sama sekali.
+   login (globals.css) memakai gaya yang sama sejak 2026-12-13.
    Semua class diberi awalan login3d- agar tidak bocor ke halaman
    lain. Urutan identitas tetap judul -> logo -> sub judul, dari
    pengaturan Profil Sekolah (app_title/logo_url/sub_title).
