@@ -1,0 +1,365 @@
+/* ============================================================
+   Halaman login TKA SIMULATOR — desain 3D edukatif (2026-12-13)
+   HANYA halaman login. Tema halaman admin/guru/siswa setelah
+   login (globals.css "Setlist") tidak diubah sama sekali.
+   Semua class diberi awalan login3d- agar tidak bocor ke halaman
+   lain. Urutan identitas tetap judul -> logo -> sub judul, dari
+   pengaturan Profil Sekolah (app_title/logo_url/sub_title).
+   ============================================================ */
+
+.login3d {
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  font-family: var(--font-nunito, "Nunito"), system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  color: #3d2517;
+}
+
+/* ---------- Panel kiri: biru, pola alat sekolah timbul samar ---------- */
+.login3d-left {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 34px 40px 40px;
+  color: #fff;
+  background:
+    radial-gradient(560px 380px at 18% 8%, rgba(125, 211, 252, 0.55), rgba(125, 211, 252, 0) 62%),
+    radial-gradient(640px 460px at 88% 92%, rgba(14, 116, 144, 0.65), rgba(14, 116, 144, 0) 60%),
+    linear-gradient(155deg, #38a3c7 0%, #1d7fa8 46%, #155e83 100%);
+}
+.login3d-pattern {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0.16;
+  pointer-events: none;
+}
+.login3d-left > *:not(.login3d-pattern) { position: relative; z-index: 1; }
+
+.login3d-brand {
+  align-self: flex-start;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+}
+.login3d-brand-icon {
+  width: 52px;
+  height: 52px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(160deg, #ffffff, #dbeafe);
+  border-radius: 14px;
+  box-shadow: 0 6px 0 rgba(8, 47, 73, 0.35), 0 12px 22px rgba(8, 47, 73, 0.35);
+}
+.login3d-brand-small {
+  display: block;
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 2px;
+  color: #bae6fd;
+}
+.login3d-brand-name {
+  display: block;
+  font-size: 21px;
+  font-weight: 900;
+  letter-spacing: 0.4px;
+  text-shadow: 0 2px 0 rgba(8, 47, 73, 0.35);
+  overflow-wrap: anywhere;
+}
+
+.login3d-crest {
+  margin-top: 34px;
+  width: 132px;
+  height: 132px;
+  display: grid;
+  place-items: center;
+  filter: drop-shadow(0 10px 14px rgba(8, 47, 73, 0.45));
+}
+.login3d-crest img {
+  width: 132px;
+  height: 132px;
+  object-fit: contain;
+}
+.login3d-left-school {
+  margin: 18px 0 4px;
+  font-size: clamp(26px, 3.2vw, 38px);
+  font-weight: 900;
+  line-height: 1.15;
+  text-shadow: 0 3px 0 rgba(8, 47, 73, 0.35);
+  overflow-wrap: anywhere;
+}
+.login3d-left-sub {
+  margin: 0;
+  font-size: clamp(14px, 1.5vw, 18px);
+  font-weight: 800;
+  color: #e0f2fe;
+  text-shadow: 0 2px 0 rgba(8, 47, 73, 0.3);
+}
+.login3d-illustration {
+  width: min(430px, 88%);
+  margin-top: 26px;
+  filter: drop-shadow(0 16px 18px rgba(8, 47, 73, 0.35));
+}
+.login3d-left-labels {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 24px;
+}
+.login3d-left-labels span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 18px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #7cc4e4, #4a9cc4);
+  box-shadow: 0 5px 0 rgba(8, 47, 73, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  font-size: 15px;
+  font-weight: 900;
+}
+.login3d-quote {
+  position: relative;
+  margin-top: 30px;
+  max-width: 480px;
+  padding: 18px 26px;
+  border-radius: 22px;
+  background: linear-gradient(180deg, #cdeffb, #a5dcf5);
+  color: #0c4a6e;
+  box-shadow: 0 8px 0 rgba(8, 47, 73, 0.3), 0 16px 26px rgba(8, 47, 73, 0.3);
+  font-size: clamp(18px, 2vw, 24px);
+  font-weight: 900;
+  line-height: 1.3;
+}
+.login3d-quote::after {
+  content: "";
+  position: absolute;
+  left: 54px;
+  bottom: -14px;
+  border: 8px solid transparent;
+  border-top: 14px solid #a5dcf5;
+  border-left: 14px solid #a5dcf5;
+}
+
+/* ---------- Panel kanan: oranye/krem hangat ---------- */
+.login3d-right {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 38px 34px 30px;
+  background:
+    radial-gradient(520px 360px at 88% 4%, rgba(255, 255, 255, 0.65), rgba(255, 255, 255, 0) 60%),
+    radial-gradient(600px 460px at 6% 96%, rgba(234, 88, 12, 0.28), rgba(234, 88, 12, 0) 62%),
+    linear-gradient(160deg, #ffd9a0 0%, #ffc078 48%, #ffb25e 100%);
+}
+.login3d-book {
+  position: absolute;
+  opacity: 0.5;
+  pointer-events: none;
+  filter: drop-shadow(0 10px 12px rgba(154, 52, 18, 0.3));
+}
+.login3d-book-a { top: 26px; right: 34px; width: 118px; transform: rotate(14deg); }
+.login3d-book-b { top: 150px; left: 22px; width: 104px; transform: rotate(-12deg); }
+.login3d-book-c { top: 190px; right: 16px; width: 128px; transform: rotate(6deg); }
+.login3d-right > *:not(.login3d-book) { position: relative; z-index: 1; }
+
+.login3d-right h1 {
+  margin: 0;
+  font-size: clamp(30px, 3.6vw, 44px);
+  font-weight: 900;
+  letter-spacing: 0.5px;
+  color: #c2410c;
+  text-shadow: 0 3px 0 rgba(255, 255, 255, 0.75), 0 6px 14px rgba(154, 52, 18, 0.35);
+  overflow-wrap: anywhere;
+}
+/* Logo dari Profil Sekolah: lingkaran seperti mockup (menimpa gaya
+   kotak .login-logo di globals.css hanya di halaman ini). */
+.login3d-right .login-logo {
+  width: 118px;
+  height: 118px;
+  margin: 18px auto 14px;
+  padding: 10px;
+  border: 5px solid #fff7ed;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fffbeb, #fde68a 78%);
+  box-shadow: 0 8px 0 rgba(154, 52, 18, 0.35), 0 18px 28px rgba(154, 52, 18, 0.35);
+}
+.login3d-logo-fallback {
+  display: grid;
+  place-items: center;
+}
+.login3d-right .sub {
+  margin: 0;
+  font-size: clamp(16px, 1.8vw, 20px);
+  font-weight: 900;
+  color: #7c2d12;
+  overflow-wrap: anywhere;
+}
+.login3d-portal {
+  margin: 5px 0 22px;
+  font-size: 15px;
+  font-weight: 700;
+  color: #9a3412;
+}
+
+/* ---------- Kartu login ---------- */
+.login3d-card {
+  width: 100%;
+  max-width: 560px;
+  padding: 26px 30px 30px;
+  border-radius: 26px;
+  background: linear-gradient(180deg, #ffffff, #fff7ed);
+  box-shadow: 0 10px 0 rgba(154, 52, 18, 0.28), 0 26px 44px rgba(154, 52, 18, 0.35);
+  text-align: left;
+}
+.login3d-card h2 {
+  margin: 0 0 18px;
+  text-align: center;
+  font-size: 24px;
+  font-weight: 900;
+  color: #431407;
+}
+.login3d-roles {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  margin-bottom: 22px;
+}
+.login3d-role {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 54px;
+  padding: 10px 8px;
+  border: none;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #f1f5f9, #cbd5e1);
+  box-shadow: 0 5px 0 #94a3b8, 0 10px 16px rgba(71, 85, 105, 0.25);
+  color: #334155;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 900;
+  cursor: pointer;
+  transition: transform 0.08s ease, box-shadow 0.08s ease, background 0.08s ease;
+}
+.login3d-role:hover { transform: translateY(-1px); }
+.login3d-role:active { transform: translateY(3px); box-shadow: 0 2px 0 #94a3b8; }
+.login3d-role[aria-pressed="true"] {
+  background: linear-gradient(180deg, #60a5fa, #2563eb);
+  box-shadow: 0 5px 0 #1e40af, 0 12px 20px rgba(37, 99, 235, 0.4);
+  color: #fff;
+}
+.login3d-role:focus-visible,
+.login3d-submit:focus-visible,
+.login3d-field input:focus-visible,
+.login3d-field select:focus-visible {
+  outline: 3px solid #1d4ed8;
+  outline-offset: 2px;
+}
+
+.login3d-error {
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #ffe1de;
+  border: 2px solid #d92d20;
+  color: #b42318;
+  font-size: 14px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.login3d-field {
+  display: grid;
+  grid-template-columns: 128px 1fr;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 16px;
+}
+.login3d-field label {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 900;
+  color: #431407;
+}
+.login3d-field input,
+.login3d-field select {
+  width: 100%;
+  min-height: 52px;
+  padding: 12px 16px;
+  border: 2px solid #e7e5e4;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: inset 0 3px 6px rgba(120, 53, 15, 0.12), 0 3px 0 rgba(154, 52, 18, 0.18);
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  color: #431407;
+}
+.login3d-field input::placeholder { color: #a8a29e; font-weight: 600; }
+.login3d-field input:focus,
+.login3d-field select:focus {
+  border-color: #2563eb;
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.25);
+}
+
+.login3d-submit {
+  width: 100%;
+  min-height: 58px;
+  margin-top: 6px;
+  border: none;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #60a5fa, #2563eb);
+  box-shadow: 0 6px 0 #1e40af, 0 16px 26px rgba(37, 99, 235, 0.4);
+  color: #fff;
+  font-family: inherit;
+  font-size: 19px;
+  font-weight: 900;
+  cursor: pointer;
+  transition: transform 0.08s ease, box-shadow 0.08s ease;
+}
+.login3d-submit:hover:not(:disabled) { transform: translateY(-1px); }
+.login3d-submit:active:not(:disabled) { transform: translateY(4px); box-shadow: 0 2px 0 #1e40af; }
+.login3d-submit:disabled { opacity: 0.6; cursor: not-allowed; }
+
+.login3d-copyright {
+  margin: 22px 0 0;
+  font-size: 14px;
+  font-weight: 800;
+  color: #7c2d12;
+}
+
+/* ---------- HP: panel kiri jadi header ringkas ---------- */
+@media (max-width: 900px) {
+  .login3d { grid-template-columns: 1fr; }
+  .login3d-left { padding: 22px 20px 26px; }
+  .login3d-brand { align-self: center; }
+  .login3d-crest { margin-top: 18px; width: 84px; height: 84px; }
+  .login3d-crest img { width: 84px; height: 84px; }
+  .login3d-illustration,
+  .login3d-left-labels,
+  .login3d-quote { display: none; }
+  .login3d-right { padding: 28px 16px 26px; justify-content: flex-start; }
+  .login3d-book { display: none; }
+  .login3d-right .login-logo { width: 92px; height: 92px; margin: 14px auto 10px; }
+  .login3d-card { padding: 22px 18px 24px; }
+}
+@media (max-width: 560px) {
+  .login3d-roles { gap: 8px; }
+  .login3d-role { font-size: 13px; padding: 10px 4px; gap: 5px; }
+  .login3d-field { grid-template-columns: 1fr; gap: 6px; }
+  .login3d-field label { font-size: 15px; }
+}
